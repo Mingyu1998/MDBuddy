@@ -18,18 +18,21 @@ class MartinizeError(RuntimeError):
 
 def merge_args(spec, chains: list[str]) -> list[str]:
     mc = spec.cg["merge_chains"]
-    if mc == "auto":
-        # An elastic network / Go model only acts within a molecule, so an oligomer
-        # must be one molecule or its subunits can drift apart.
-        if len(chains) > 1 and spec.cg["model"] in ("elastic", "go"):
-            return ["-merge", ",".join(chains)]
-        return []
-    if mc == "all":
-        return ["-merge", ",".join(chains)] if len(chains) > 1 else []
-    if mc == "none":
-        return []
+    # An elastic network / Go model only acts within a molecule, so an oligomer
+    # must be one molecule or its subunits can drift apart.
+    network = spec.cg["model"] in ("elastic", "go")
+    if mc == "all" or (mc == "auto" and network):
+        groups = [chains]
+    elif mc in ("auto", "none"):
+        groups = []
+    else:
+        groups = [list(g) for g in mc]
+    if network:
+        # martinize2 also splits a single chain at a missing loop, and the pieces would share no
+        # network either. Merging a chain with itself keeps it whole (no bond is made across the gap).
+        groups += [[c] for c in chains if not any(c in g for g in groups)]
     args = []
-    for group in mc:
+    for group in groups:
         args += ["-merge", ",".join(group)]
     return args
 
