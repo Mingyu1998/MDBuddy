@@ -42,6 +42,7 @@ coarse_grain:
     upper: 0.9             # nm            (-eu)
   go: {epsilon: 9.414, low: 0.3, up: 1.1, res_dist: 3}
   merge_chains: auto       # auto (merge oligomers when elastic/go) | all | none | [[A, B], [C, D]]
+                           #   with elastic/go every chain is kept whole across missing loops
   dssp: auto               # auto | mdtraj | none | <dssp executable> | "ss:<DSSP string>"
   position_restraints: backbone   # none | backbone | all (used in minimisation/equilibration)
   posres_force: 1000       # default force in the itp; mdp files override per stage
@@ -51,6 +52,7 @@ coarse_grain:
   extra_args: []           # extra martinize2 arguments, recorded in the lock
 
 membrane:
+  type: bilayer            # bilayer | nanodisc (then see nanodisc: below and nanodisc.md)
   lipids: {POPC: 1}        # symmetric composition (ratios)
   upper: null              # per-leaflet composition; overrides lipids
   lower: null
@@ -64,6 +66,13 @@ membrane:
   lipid_padding: 3.0       # nm of membrane around the protein (auto box)
   water_padding: 2.5       # nm of water above/below the protein (auto box)
   min_box_z: 10.0          # nm
+
+nanodisc:                  # membrane.type: nanodisc
+  belt: MSP1D1             # MSP1D1dH4H5 | MSP1D1dH5 | MSP1D1 | MSP1E3D1 (small to large)
+  sequence: null           # or your own scaffold protein: the part that wraps the lipids, one-letter code
+  structure: null          # or a PDB file with a closed belt
+  lipids_per_leaflet: null # a number, e.g. from experiment; null fills the disc at membrane.apl
+  network: separate        # elastic network within each belt | joined: also between them
 
 cg_proteins: []            # pre-coarse-grained proteins, inserted as given (no martinize2, no orientation)
 # - structure: islands.gro # CG .gro or .pdb (paths relative to the spec)

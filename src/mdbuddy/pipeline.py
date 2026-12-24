@@ -14,8 +14,8 @@ import shutil
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import (assemble, cgprotein, citations, doctor, fetch, forcefields, lipids, martinize, membrane, prepare,
-               topology, workspace)
+from . import (assemble, cgprotein, citations, doctor, fetch, forcefields, lipids, martinize, membrane, nanodisc,
+               prepare, topology, workspace)
 from .provenance import CommandError, Lock, sha256
 from .structure import read_pdb
 from . import tools
@@ -151,6 +151,17 @@ def build(spec, from_stage: str = "fetch", until_stage: str = "check", grompp_ch
         log(f"==> [{stage}]")
         entry = lock.stage(stage)
 
+        if stage == "clean" and spec.is_nanodisc:
+            work = out / DIRS["clean"] / "belt"
+            try:
+                belts = nanodisc.prepare_belts(spec, lock, entry, work)
+            except nanodisc.NanodiscError as exc:
+                raise BuildError(str(exc)) from exc
+            state["belts"] = belts
+            entry["notes"].append({"nanodisc": belts})
+            entry["outputs"]["01_clean/belt/belt.pdb"] = sha256(work / "belt.pdb")
+            log(f"    nanodisc belt: {belts['name']}, {len(belts['chains'])} chains, {belts['residues']} residues")
+
         if stage in ("fetch", "clean", "orient") and not spec.has_atomistic_protein:
             log("    skipped: no atomistic protein (protein.source: none)")
             lock.finish(entry)
@@ -265,6 +276,25 @@ def build(spec, from_stage: str = "fetch", until_stage: str = "check", grompp_ch
                             "equilibration (add one if the arrangement must be held)")
                     if r.get("stiff_bond_warning"):
                         log(f"    WARNING {r['stiff_bond_warning']}")
+            if spec.is_nanodisc:
+                try:
+                    belt = nanodisc.coarse_grain(spec, lock, entry, state["belts"], out / DIRS["clean"] / "belt" / "belt.pdb",
+                                                 out / DIRS["martinize"] / "belt", toppar)
+                    if spec.has_atomistic_protein:
+                        tight = nanodisc.check_fit(belt["ring"], read_pdb(out / DIRS["martinize"] / "cg.pdb")[0],
+                                                   state.get("membrane_center_z_A", 0.0))
+                        if tight:
+                            log(f"    WARNING {tight}")
+                except nanodisc.NanodiscError as exc:
+                    raise BuildError(str(exc)) from exc
+                e = belt["entry"]
+                state["ring"] = belt["ring"]
+                state["cg_molecules"], state["cg_itps"] = e["molecules"], belt["itps"]
+                state["cg_entries"] = [{**{k: v for k, v in e.items() if k not in ("xyz", "box")},
+                                        "structure": e["structure"].name}]
+                entry["notes"].append({"nanodisc": belt["ring"], "warnings": belt["warnings"]})
+                outputs += belt["outputs"]
+                log(f"    nanodisc belt {belt['ring']['name']}: {e['molecules']}, radius {belt['ring']['radius_nm']:.2f} nm")
             if not state["protein_molecules"] and not state["cg_molecules"]:
                 log("    no protein: membrane-only system")
             lock.finish(entry, outputs, base=out)
@@ -285,8 +315,9 @@ def build(spec, from_stage: str = "fetch", until_stage: str = "check", grompp_ch
                 try:
                     script, info = membrane.write_script(spec, d, cg_pdb, molecules, itp_files,
                                                          membrane_center_z_A=state.get("membrane_center_z_A", 0.0),
-                                                         cg_entries=cg_entries)
-                except cgprotein.CGProteinError as exc:
+                                                         cg_entries=cg_entries,
+                                                         disc=state.get("ring") if spec.is_nanodisc else None)
+                except (cgprotein.CGProteinError, nanodisc.NanodiscError) as exc:
                     raise BuildError(str(exc)) from exc
                 log(f"    box {info['box_nm']} nm, {info['membranes']} membrane(s), {info['proteins']} protein "
                     "structure(s)" + (f", protein z-offset {info['protein_cz_nm']} nm"
@@ -306,6 +337,18 @@ def build(spec, from_stage: str = "fetch", until_stage: str = "check", grompp_ch
                                     protein_moltypes)
             state["system_molecules"] = res["molecules"]
             entry["notes"].append({"validation": res["validation"], "index": res["index"]})
+            if spec.is_nanodisc:
+                gmx_dir = out / DIRS["gromacs"]
+                try:
+                    disc = nanodisc.check_disc(gmx_dir / "step5_input.gro", res["molecules"],
+                                               topology.parse(gmx_dir / "topol.top"), spec.lipid_names(), state["ring"])
+                except nanodisc.NanodiscError as exc:
+                    raise BuildError(str(exc)) from exc
+                entry["notes"].append({"nanodisc": disc})
+                log(f"    nanodisc: {disc['lipids_upper']} lipids in the upper and {disc['lipids_lower']} in the lower leaflet, "
+                    "all inside the belt")
+                if disc["experiment"]:
+                    log(f"    NOTE an empty {state['ring']['name']} disc in experiments: {disc['experiment']}")
             used = frozenset({state["repaired_with"]} if state.get("repaired_with") else ())
             (out / "CITATIONS.md").write_text(citations.markdown(spec, used))
             lock.finish(entry, res["outputs"], base=out)

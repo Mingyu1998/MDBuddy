@@ -31,6 +31,13 @@ REFS = {
                      "Structure 16, 621-630. doi:10.1016/j.str.2008.01.014",
     "memprotmd": "Stansfeld et al. (2015) MemProtMD: automated insertion of membrane protein structures into "
                  "explicit lipid membranes. Structure 23, 1350-1361. doi:10.1016/j.str.2015.05.006",
+    "nanodisc": "Denisov et al. (2004) Directed self-assembly of monodisperse phospholipid bilayer Nanodiscs with "
+                "controlled size. J. Am. Chem. Soc. 126, 3477-3487. doi:10.1021/ja0393574",
+    "nanodisc_sizes": "Hagn et al. (2013) Optimized phospholipid bilayer nanodiscs facilitate high-resolution structure "
+                      "determination of membrane proteins. J. Am. Chem. Soc. 135, 1919-1925. doi:10.1021/ja310901f",
+    "nanodisc_geometry": "Bibow et al. (2017) Solution structure of discoidal high-density lipoprotein particles with a "
+                         "shortened apolipoprotein A-I. Nat. Struct. Mol. Biol. 24, 187-193. doi:10.1038/nsmb.3345 "
+                         "(source of the belt geometry)",
     "gromacs": "Abraham et al. (2015) GROMACS: High performance molecular simulations through multi-level "
                "parallelism from laptops to supercomputers. SoftwareX 1-2, 19-25. doi:10.1016/j.softx.2015.06.001",
 }
@@ -50,7 +57,7 @@ def for_spec(spec, used: frozenset = frozenset()) -> list[str]:
         if ff == "elnedyn22":
             keys.append("elnedyn")
     atomistic = spec.protein["source"] != "none"
-    if atomistic:
+    if spec.needs_martinize:
         keys.append("martinize2")
     if atomistic and spec.cg["model"] == "go":
         keys.append("go")
@@ -63,6 +70,8 @@ def for_spec(spec, used: frozenset = frozenset()) -> list[str]:
         keys.append("wimley_white")
     if spec.protein["orientation"] == "self_assembly":
         keys += ["self_assembly", "memprotmd"]
+    if spec.is_nanodisc:
+        keys += ["nanodisc", "nanodisc_sizes"] + ([] if spec.data["nanodisc"]["structure"] else ["nanodisc_geometry"])
     keys.append("gromacs")
     return [REFS[k] for k in keys]
 

@@ -23,6 +23,7 @@ DRIFT = 0.02  # relative change of the area between the third and the last quart
 TILT_DEG = 20.0
 DEPTH_NM = 1.0
 RMSD_NM = 0.6
+BELT_CHANGE = 0.08  # relative change of a nanodisc's belt radius
 SHRINK = 0.07  # loss of box area since the end of the first quarter: buckling or gel formation
 
 
@@ -94,6 +95,7 @@ def analyse(build: Path, traj: Optional[Path] = None) -> dict:
     protein = {m[0] for m in state.get("protein_molecules", []) + state.get("cg_molecules", [])}
 
     heads, bb, molecules = [], [], []  # molecules: the backbone slice of each protein molecule
+    molecules_of: list[str] = []  # their moleculetypes
     for name, s, e in _molecule_slices(info.molecules, info):
         names = info.moleculetypes[name].atom_names
         if name in lipids:
@@ -102,6 +104,7 @@ def analyse(build: Path, traj: Optional[Path] = None) -> dict:
             first = len(bb)
             bb += [s + i for i, n in enumerate(names) if n == "BB"]
             molecules.append(slice(first, len(bb)))
+            molecules_of += [name] * (len(bb) - first)
     n_atoms = sum(info.moleculetypes[n].natoms * c for n, c in info.molecules)
     _, start_atoms, start_box = read_gro(gmx / "step5_input.gro")
     if len(start_atoms) != n_atoms:
@@ -119,13 +122,16 @@ def analyse(build: Path, traj: Optional[Path] = None) -> dict:
     third, last = area[-2 * q:-q].mean() if len(t) >= 4 else area[0], area[-q:].mean()
     drift = last / third - 1
     result["area_drift"] = _round(drift, 4)
-    if abs(drift) > DRIFT:
+    if abs(drift) > DRIFT and not spec.is_nanodisc:
         warnings.append(f"the membrane area still changes ({drift:+.1%} between the third and the last quarter of the "
                         "run): not equilibrated yet, continue the run")
     settled = area[q:2 * q].mean() if len(t) >= 4 else area[0]
-    if last / settled - 1 < -SHRINK:
+    if last / settled - 1 < -SHRINK and not spec.is_nanodisc:
         warnings.append(f"the membrane area shrank by {1 - last / settled:.0%}: look for buckling (see pair_list in "
                         "mdp_parameters.md) or a gel phase (temperature too low for the lipids)")
+    if spec.is_nanodisc:
+        belts = {m[0] for m in state.get("cg_molecules", [])}
+        return _analyse_disc(result, warnings, info, belts, molecules_of, heads, start_atoms, x, box, q)
     if _several_membranes(spec):
         result["note"] = "several membranes: only the box was analysed"
         return result | {"warnings": warnings}
@@ -199,16 +205,88 @@ def analyse(build: Path, traj: Optional[Path] = None) -> dict:
     return result | {"warnings": warnings}
 
 
+def _analyse_disc(result: dict, warnings: list[str], info, belts: set[str], bb_types: list[str], heads: list[int],
+                  start_atoms, x, box, q: int) -> dict:
+    """The same questions in the frame of the disc, which tumbles: x holds backbone beads, then head groups."""
+    import numpy as np
+    nb = len(bb_types)
+    belt = np.array([t in belts for t in bb_types])
+    index = [s + i for name, s, _ in _molecule_slices(info.molecules, info) if name in set(bb_types)
+             for i, n in enumerate(info.moleculetypes[name].atom_names) if n == "BB"]
+    start = np.array([[start_atoms[i].x, start_atoms[i].y, start_atoms[i].z] for i in index + heads])
+    ref = start - start[:nb][belt].mean(axis=0)
+    ref_belt, ref_prot, up0 = ref[:nb][belt], ref[:nb][~belt], ref[nb:, 2] > 0
+    radius0 = float(np.median(np.hypot(ref_belt[:, 0], ref_belt[:, 1])))
+    radius, thick, escaped, flipped, tilt, offset, rmsd = [], [], [], [], [], [], []
+    for xyz, L in zip(x, box):
+        b = xyz[:nb][belt]
+        angle = 2 * math.pi * b / L
+        c = np.arctan2(np.sin(angle).mean(axis=0), np.cos(angle).mean(axis=0)) / (2 * math.pi) * L
+        for _ in range(3):  # centre of the belts across the periodic boundary
+            y = b - c
+            y -= L * np.round(y / L)
+            c = c + y.mean(axis=0)
+        y = b - c
+        y -= L * np.round(y / L)
+        R, _ = _kabsch(ref_belt, y)  # start -> now, so y @ R is in the frame of the disc
+        y = y @ R
+        radius.append(float(np.median(np.hypot(y[:, 0], y[:, 1]))))
+        h = xyz[nb:] - c
+        h = (h - L * np.round(h / L)) @ R
+        out = np.hypot(h[:, 0], h[:, 1]) > radius0 + 1.0
+        out |= np.abs(h[:, 2]) > 4.0
+        escaped.append(int(out.sum()))
+        up = h[:, 2] > 0
+        flipped.append(int((up != up0)[~out].sum()))
+        thick.append(h[up & ~out, 2].mean() - h[~up & ~out, 2].mean())
+        if len(ref_prot):
+            p = xyz[:nb][~belt] - c
+            p = (p - L * np.round(p / L)) @ R
+            Rp, shift = _kabsch(ref_prot, p)
+            tilt.append(math.degrees(math.acos(max(-1.0, min(1.0, Rp[2, 2])))))
+            offset.append(float(np.hypot(*p.mean(axis=0)[:2])))
+            rmsd.append(math.sqrt((((ref_prot @ Rp.T + shift) - p) ** 2).sum(axis=1).mean()))
+    result.pop("area_drift")
+    result["nanodisc"] = {"belt_radius_nm": _round(np.mean(radius[-q:]), 2), "belt_radius_start_nm": _round(radius0, 2),
+                          "lipids": len(heads), "lipids_escaped": max(escaped[-q:]), "lipids_flipped": flipped[-1]}
+    result["thickness_nm"] = {"mean": _round(np.mean(thick[-2 * q:])), "last": _round(thick[-1])}
+    if result["nanodisc"]["lipids_escaped"]:
+        warnings.append(f"{result['nanodisc']['lipids_escaped']} lipid(s) left the disc: it may be overfilled (set "
+                        "nanodisc.lipids_per_leaflet) or the belt opened")
+    change = np.mean(radius[-q:]) / radius0 - 1
+    if abs(change) > BELT_CHANGE:
+        warnings.append(f"the belt radius changed by {change:+.0%}: the number of lipids does not suit the belt")
+    if tilt:
+        result["protein"] = {"tilt_deg": _round(np.mean(tilt[-q:]), 1), "from_centre_nm": _round(np.mean(offset[-q:])),
+                             "backbone_rmsd_nm": _round(np.mean(rmsd[-q:]))}
+        if result["protein"]["tilt_deg"] > TILT_DEG:
+            warnings.append(f"the protein tilted by {result['protein']['tilt_deg']:g} degrees relative to the disc")
+        if result["protein"]["backbone_rmsd_nm"] > RMSD_NM:
+            warnings.append(f"backbone RMSD to the start is {result['protein']['backbone_rmsd_nm']:g} nm: check the "
+                            "elastic network or Go model")
+    return result | {"warnings": warnings}
+
+
 def report(r: dict) -> str:
     out = [f"{r['trajectory']}: {r['time_ns'][0]:g} to {r['time_ns'][1]:g} ns, {r['frames']} frames",
            f"  box            {' x '.join(f'{v:.2f}' for v in r['box_nm']['first'])} -> "
-           f"{' x '.join(f'{v:.2f}' for v in r['box_nm']['last'])} nm, area drift {r['area_drift']:+.1%}"]
-    if "thickness_nm" in r:
+           f"{' x '.join(f'{v:.2f}' for v in r['box_nm']['last'])} nm"
+           + (f", area drift {r['area_drift']:+.1%}" if "area_drift" in r else "")]
+    if "nanodisc" in r:
+        d = r["nanodisc"]
+        out += [f"  belt radius    {d['belt_radius_nm']:.2f} nm (start {d['belt_radius_start_nm']:.2f})",
+                f"  thickness      {r['thickness_nm']['mean']:.2f} nm between head groups",
+                f"  lipids         {d['lipids']}, {d['lipids_escaped']} escaped, {d['lipids_flipped']} changed leaflet"]
+        if "protein" in r:
+            p = r["protein"]
+            out += [f"  protein        tilt {p['tilt_deg']:g} deg relative to the disc, {p['from_centre_nm']:.2f} nm from its "
+                    f"centre, backbone RMSD {p['backbone_rmsd_nm']:.2f} nm"]
+    elif "thickness_nm" in r:
         apl = r["area_per_lipid_nm2"]
         out += [f"  area per lipid {apl['mean']:.3f} nm2" + (" (approximate: protein area subtracted)" if "note" in apl else ""),
                 f"  thickness      {r['thickness_nm']['mean']:.2f} nm between head groups",
                 f"  leaflets       {r['lipids_per_leaflet'][0]} upper, {r['lipids_per_leaflet'][1]} lower"]
-    if "protein" in r:
+    if "protein" in r and "nanodisc" not in r:
         p = r["protein"]
         out += [f"  protein        tilt {p['tilt_deg']:g} deg, depth {p['depth_change_nm']:+.2f} nm, backbone RMSD "
                 f"{p['backbone_rmsd_nm']:.2f} nm (relative to the start)"]

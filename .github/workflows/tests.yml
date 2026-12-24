@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        example: [kcsa_popc_m3, kcsa_asym_go_m3, kcsa_bacterial_m22]
+        example: [kcsa_popc_m3, kcsa_asym_go_m3, kcsa_bacterial_m22, nanodisc_br_m3]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6

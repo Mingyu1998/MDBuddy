@@ -70,6 +70,13 @@ message says which, and points to the log).
 - **DSSP errors with DSSP 4.x**: set `coarse_grain.dssp: mdtraj` (pip install mdtraj),
   or use DSSP 3.0.0.
 
+## nanodisc
+- **"does not fit into the ... belt"**: use the belt the message names, or a longer `nanodisc.sequence`.
+- **"lipids are outside the belt"**: the disc is wrong although grompp may accept it. With your own
+  `nanodisc.structure`, check that the belt is closed and has no long tail across the inside.
+- **"martinize2 fused the belts into one molecule"**: atoms of different chains overlap in the belt structure.
+- **lipids leave during the run**: too many for the belt. Set `nanodisc.lipids_per_leaflet`.
+
 ## membrane (COBY)
 - Read `03_membrane/coby.log` and `coby_stdout.log`.
 - **protein shifted outside the box**: the input is not membrane-oriented (see

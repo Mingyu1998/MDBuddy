@@ -1,6 +1,6 @@
 ---
 name: mdbuddy
-description: Build Martini coarse-grained membrane-protein systems for GROMACS, a reproducible replacement for CHARMM-GUI Martini Maker. Use when the user wants to set up, build or prepare a coarse-grained (Martini 2.2 / Martini 3) simulation of a membrane protein from a PDB ID, OPM entry or PDB file; place a protein without OPM data in a membrane (hydrophobic guess, manual placement, or lipid self-assembly); embed a protein in a lipid bilayer; insert pre-coarse-grained proteins or protein islands as arranged; build large or multi-membrane patches (e.g. a bacterial cell envelope) or tune lipid density with COBY; translate lipid names between Martini versions; run martinize2 or COBY; or get topology, itp, mdp and run files for GROMACS.
+description: Build Martini coarse-grained membrane-protein systems for GROMACS, a reproducible replacement for CHARMM-GUI Martini Maker. Use when the user wants to set up, build or prepare a coarse-grained (Martini 2.2 / Martini 3) simulation of a membrane protein from a PDB ID, OPM entry or PDB file; place a protein without OPM data in a membrane (hydrophobic guess, manual placement, or lipid self-assembly); embed a protein in a lipid bilayer or a nanodisc; insert pre-coarse-grained proteins or protein islands as arranged; build large or multi-membrane patches (e.g. a bacterial cell envelope) or tune lipid density with COBY; translate lipid names between Martini versions; run martinize2 or COBY; or get topology, itp, mdp and run files for GROMACS.
 ---
 
 # MDBuddy: Martini membrane-protein builder
@@ -66,6 +66,7 @@ compact table, and ask them to confirm or change it. Do not ask one question at 
 | Chains | all | Ask if the entry has several copies in the asymmetric unit |
 | Force field | Martini 3 (`martini3`) | `martini22` / `elnedyn22` for Martini 2.2 work |
 | Protein model | elastic network | `go` (GoMartini 3) for more flexibility, Martini 3 only |
+| Membrane | flat bilayer | `membrane.type: nanodisc` for a disc with MSP belts: read `references/nanodisc.md` |
 | Lipids | POPC, symmetric | Asymmetric: separate `upper`/`lower` |
 | Salt | 0.15 M NaCl (+ neutralising ions) | |
 | Temperature | 310 K | Keep above lipid phase transitions (DPPC is usually run at 323 K) |
@@ -230,6 +231,16 @@ proteins have none. Tell the user, then pick with them (details and benchmark in
      bilayer formed, whether the protein spans it, and prints `orientation: manual` lines. Use these
      to **rebuild a clean system with COBY** in the found orientation, with any composition
      including asymmetric leaflets. If no bilayer formed, say so and suggest extending the run.
+
+## Nanodiscs
+
+`membrane.type: nanodisc` builds an MSP nanodisc, empty or around the protein. Read `references/nanodisc.md`.
+- Ask which scaffold protein the experiment used and, if known, the lipid:MSP ratio (one MSP per leaflet, so a
+  ratio of 50 is `lipids_per_leaflet: 50`). Default: `MSP1D1`, filled by area.
+- Relay the line that compares the lipid count with experiment, and any warning that the protein leaves less
+  than one shell of lipids.
+- If the user wants to know what the disc does to the protein, suggest building the same spec as a bilayer too.
+- `sequence` and `MSP1E3D1` rest on an assumed alignment of the two belts. Say so.
 
 ## Pre-coarse-grained proteins, membrane-only patches, custom lipids
 

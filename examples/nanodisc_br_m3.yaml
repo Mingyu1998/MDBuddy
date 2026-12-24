@@ -1,0 +1,17 @@
+# Bacteriorhodopsin (monomer) in an MSP1D1 nanodisc, Martini 3.
+# For an empty disc use protein: {source: none}. To compare with a flat bilayer, build the same
+# spec under another name with membrane.type: bilayer.
+mdbuddy: 1
+name: nanodisc_br_m3
+protein:
+  source: opm
+  id: 1c3w
+  chains: [A]
+membrane:
+  type: nanodisc
+  lipids: {POPC: 3, POPG: 1}
+nanodisc:
+  belt: MSP1D1             # MSP1D1dH4H5 | MSP1D1dH5 | MSP1D1 | MSP1E3D1, or your own sequence / structure
+simulation:
+  temperature: 310
+  production_ns: 1000
