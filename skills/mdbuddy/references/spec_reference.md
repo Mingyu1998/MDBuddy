@@ -2,7 +2,7 @@
 
 A spec is one YAML file. Anything left out takes the default shown. `mdbuddy validate
 spec.yaml` prints the fully resolved spec. The same content is saved as
-`spec.resolved.yaml` in the output folder.
+`spec.resolved.yaml` in the output folder (with file paths pointing to the copies in `inputs/`).
 
 ```yaml
 mdbuddy: 1                 # spec format version
@@ -134,7 +134,8 @@ simulation:
 
 ```
 <name>/
-  spec.resolved.yaml       every setting, defaults filled in
+  spec.resolved.yaml       every setting, defaults filled in; `mdbuddy build` on it rebuilds in rebuild/
+  inputs/                  copies of every file the spec names (only if it names any)
   mdbuddy.lock.json        tool versions, input + parameter SHA-256s, every command run
   CITATIONS.md
   00_input/input.pdb       downloaded / copied structure

@@ -1,8 +1,8 @@
 """System specification: the single YAML file that fully describes a build.
 
 Everything MDBuddy does is driven by a spec. Defaults are filled in here, so the
-resolved spec written next to the outputs (``spec.resolved.yaml``) is enough to
-rebuild the same system.
+resolved spec written next to the outputs (``spec.resolved.yaml``, with copies of the
+input files in ``inputs/``) is enough to rebuild the same system.
 """
 
 from __future__ import annotations
@@ -260,7 +260,7 @@ class Spec:
         return yaml.safe_dump(self.data, sort_keys=False)
 
 
-_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")  # also a folder name: not ".", ".." or "-x"
 
 
 def _validate(d: dict, problems: list[str]) -> None:
@@ -268,7 +268,8 @@ def _validate(d: dict, problems: list[str]) -> None:
                         d["solvent"], d["simulation"])
 
     if not d["name"] or not _NAME_RE.match(str(d["name"])):
-        problems.append("'name' is required and may only contain letters, digits, '_', '-', '.'")
+        problems.append("'name' is required and may only contain letters, digits, '_', '-', '.' "
+                        "(not starting with '.' or '-')")
 
     if p["source"] not in SOURCES:
         problems.append(f"protein.source must be one of {SOURCES}")
@@ -362,7 +363,8 @@ def _validate(d: dict, problems: list[str]) -> None:
     if cg["position_restraints"] not in POSRES:
         problems.append(f"coarse_grain.position_restraints must be one of {POSRES}")
     if not _NAME_RE.match(str(cg["molecule_name"])):
-        problems.append("coarse_grain.molecule_name may only contain letters, digits, '_', '-', '.'")
+        problems.append("coarse_grain.molecule_name may only contain letters, digits, '_', '-', '.' "
+                        "(not starting with '.' or '-')")
     mc = cg["merge_chains"]
     if not (mc in ("auto", "all", "none") or isinstance(mc, list)):
         problems.append("coarse_grain.merge_chains must be auto, all, none, or a list like [[A, B], [C, D]]")

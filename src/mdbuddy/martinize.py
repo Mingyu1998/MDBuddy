@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
@@ -70,8 +71,10 @@ def run(spec, lock, entry, clean_pdb: Path, chains: list[str], work: Path, toppa
     dssp = resolve_dssp(spec.cg["dssp"])
     cmd = build_command(spec, local_in.name, chains, dssp)
     (work / "martinize2_cmd.sh").write_text("#!/bin/bash\n# Re-run exactly what MDBuddy ran\n"
-                                            + " ".join(_q(c) for c in cmd) + "\n")
-    lock.run(entry, cmd, cwd=work, log_name="martinize2.log")
+                                            + "PYTHONHASHSEED=0 " + " ".join(_q(c) for c in cmd) + "\n")
+    # vermouth writes the citations in the itp header in set order; a fixed hash seed keeps the
+    # file, and so its checksum, the same in every build
+    lock.run(entry, cmd, cwd=work, log_name="martinize2.log", env={**os.environ, "PYTHONHASHSEED": "0"})
 
     cg_pdb, cg_top = work / "cg.pdb", work / "cg.top"
     if not cg_pdb.exists() or not cg_top.exists():

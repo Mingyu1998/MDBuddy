@@ -40,6 +40,7 @@ and the exact install command for each missing item. Then:
 
 - **Required item missing** (martinize2/vermouth, COBY, DSSP or mdtraj, PyYAML). Note that
   `pip install COBY` misses matplotlib; doctor reports that as "import COBY fails".
+  A `FAIL` on COBY means a version MDBuddy does not work with: only COBY 1.0.15 does.
   stop and ask the user to install it, or ask permission before you install it.
   Do not install anything without asking. Never try to build anyway.
 - **PDBFixer missing** (optional but usually needed): crystal structures often lack side-chain
@@ -135,7 +136,11 @@ The build prints a summary after each stage. Act on it:
 
 Resume after fixing a later stage instead of rebuilding everything:
 `mdbuddy build <name>.yaml --from martinize` (stages: `mdbuddy stages`).
-An existing output directory is never overwritten unless you pass `--force`. Ask first.
+`--from` is refused if the spec or an input file changed in a way that affects an earlier stage. The
+message names the setting and the stage to resume from; use that one.
+An existing output directory is never overwritten unless you pass `--force`. Ask first: it deletes the
+whole build, including any trajectories in `gromacs/`. MDBuddy refuses to delete a folder it did not
+make, or one that holds the spec or its input files.
 
 Failures and fixes are listed in `references/troubleshooting.md`.
 
@@ -160,8 +165,10 @@ Finish with:
    the ladder: `./run.sh step6.3` from a stage to the end, `./run.sh step6.0 step6.7` to
    equilibrate and stop before production, `./run.sh '' step6.7` for the same written as
    "up to". Names may be shortened to a unique prefix; an unknown name is an error.
-4. Reproducibility: `spec.resolved.yaml` plus `mdbuddy.lock.json` (tool versions,
-   input and parameter checksums, every command) rebuild the same system.
+4. Reproducibility: `mdbuddy.lock.json` records tool versions, input and parameter checksums and
+   every command. `mdbuddy build spec.resolved.yaml` in the output folder rebuilds the system in
+   `rebuild/`, using the input copies in `inputs/`. Coordinates are identical on the same machine and
+   tool versions; elsewhere, side-chain atoms rebuilt by PDBFixer can differ slightly.
 5. `CITATIONS.md`: remind them to cite Martini, martinize2, COBY, OPM and, when used, OpenMM/PDBFixer,
    the hydrophobicity scale or the self-assembly method.
 6. Anything you were unsure about (gaps, orientation, DSSP version, unpinned files).

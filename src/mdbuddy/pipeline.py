@@ -2,7 +2,8 @@
 
 Each stage writes into its own folder under the output directory and records
 what it did in ``mdbuddy.lock.json``. Stages can be re-run from any point with
-``--from``; earlier results are read back from disk.
+``--from``; earlier results are read back from disk, and workspace.py checks that they
+still match the spec.
 """
 
 from __future__ import annotations
@@ -12,7 +13,8 @@ import shutil
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import assemble, cgprotein, citations, doctor, fetch, forcefields, lipids, martinize, membrane, prepare, topology
+from . import (assemble, cgprotein, citations, doctor, fetch, forcefields, lipids, martinize, membrane, prepare,
+               topology, workspace)
 from .provenance import Lock, sha256
 from .structure import read_pdb
 from . import tools
@@ -81,46 +83,66 @@ def build(spec, from_stage: str = "fetch", until_stage: str = "check", grompp_ch
     start, stop = STAGES.index(from_stage), STAGES.index(until_stage)
     out = spec.output_dir()
 
-    if start == 0 and out.exists() and any(out.iterdir()):
-        if not force:
-            raise BuildError(f"output directory {out} already exists and is not empty; "
-                             "use --force to overwrite it or --from <stage> to resume")
-        shutil.rmtree(out)
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "spec.resolved.yaml").write_text(spec.to_yaml())
-
-    lock_path = out / "mdbuddy.lock.json"
-    lock = Lock(lock_path)
-    if start > 0 and lock_path.exists():
-        lock.data = json.loads(lock_path.read_text())
-        lock.data["stages"] = [s for s in lock.data["stages"] if STAGES.index(s["stage"]) < start]
-    state = _load_state(out) if start > 0 else {}
+    lock_path = out / workspace.LOCK
     toppar = out / DIRS["gromacs"] / "toppar"
 
-    lock.data["tools"] = {c.name: c.version for c in doctor.run_checks() if c.version}
-    lock.data["spec"] = spec.data
-    lock.save()
+    # Everything that can refuse the build comes first: until the checks below have passed, nothing
+    # is written and an existing build is left as it is.
+    replacing = start == 0 and out.exists() and (not out.is_dir() or any(out.iterdir()))
+    if replacing and not force:
+        raise BuildError(f"output directory {out} already exists and is not empty; "
+                         "use --force to overwrite it or --from <stage> to resume")
+    if start <= STAGES.index("membrane") <= stop:
+        problem = doctor.coby_version_problem()
+        if problem:
+            raise BuildError(problem)
+    try:
+        state, old_lock = {}, None
+        if start > 0:
+            state = _load_state(out)
+            old_lock = json.loads(lock_path.read_text()) if lock_path.exists() else None
+        else:
+            workspace.guard_output_dir(spec, out)
+        portable, input_files = workspace.collect_inputs(spec, (old_lock or {}).get("input_files"))
+        if start > 0:
+            workspace.check_resume(out, old_lock, spec, input_files, from_stage, STAGES,
+                                   repaired=bool(state.get("repaired_with")))
+    except workspace.WorkspaceError as exc:
+        raise BuildError(str(exc)) from exc
 
     # Lipid names are checked before anything runs: unknown names, cross-version name clashes,
     # and lipids COBY cannot build (see lipids.py)
     lib = lipids.library_for(spec)
     lipid_check = lipids.check(spec.lipid_names(), lib, custom=user_lipid_definitions(spec),
                                coby_definitions=coby_definitions(spec))
-    lock.data["lipids"] = {"library": lib, "warnings": lipid_check.warnings,
-                           "coby_renames": {k: {str(i): list(v) for i, v in t.items()}
-                                            for k, t in lipid_check.renames.items()}}
-    lock.save()
     if spec.protein["orientation"] == "self_assembly":
         sa_check = lipids.self_assembly_check(spec.leaflets()["upper"], spec.leaflets()["lower"], lib,
                                               float(spec.sim["temperature"]))
         lipid_check.errors += sa_check.errors
         lipid_check.warnings += sa_check.warnings
-        lock.data["lipids"]["warnings"] = lipid_check.warnings
-        lock.save()
     for w in lipid_check.warnings:
         log(f"    LIPID NOTE {w}")
     if lipid_check.errors:
         raise BuildError("membrane lipids:\n  - " + "\n  - ".join(lipid_check.errors))
+
+    if replacing:
+        try:
+            workspace.clear_previous_build(out)
+        except workspace.WorkspaceError as exc:
+            raise BuildError(str(exc)) from exc
+    out.mkdir(parents=True, exist_ok=True)
+    workspace.write_resolved_spec(out, portable, input_files)
+    lock = Lock(lock_path)
+    if old_lock is not None:
+        lock.data = old_lock
+        lock.data["stages"] = [s for s in lock.data["stages"] if STAGES.index(s["stage"]) < start]
+    lock.data["tools"] = {c.name: c.version for c in doctor.run_checks() if c.version}
+    lock.data["spec"] = spec.data
+    lock.data["input_files"] = [f.record() for f in input_files]
+    lock.data["lipids"] = {"library": lib, "warnings": lipid_check.warnings,
+                           "coby_renames": {k: {str(i): list(v) for i, v in t.items()}
+                                            for k, t in lipid_check.renames.items()}}
+    lock.save()
 
     for i, stage in enumerate(STAGES):
         if i < start or i > stop:

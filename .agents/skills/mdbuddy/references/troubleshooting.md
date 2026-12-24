@@ -3,6 +3,16 @@
 Exit codes: `1` = spec invalid or environment not ready, `2` = a stage failed (the
 message says which, and points to the log).
 
+## before the build starts
+- **"COBY x is installed, but MDBuddy works with COBY 1.0.15 only"**: COBY 1.0.16 renamed its lipid
+  parameter libraries. Install the version named in the message.
+- **"output directory ... contains ..., which the build needs as input"**: `output_dir` points at the
+  project folder (e.g. `.`). Give the build its own folder.
+- **"refusing to delete ..."** with `--force`: the folder was not made by MDBuddy, or you are inside it.
+- **"cannot resume from ..."**: a setting or input file of an earlier stage changed, or that stage never
+  finished. Resume from the stage the message names. Changing `seed` counts from `clean` when missing
+  atoms were rebuilt, otherwise from `membrane`.
+
 ## fetch
 - **HTTP 404 from OPM**: the entry is not in OPM (or uses a different PDB ID, e.g. a
   representative structure). Ask the user, or use `source: rcsb` and read the orientation section.
@@ -17,7 +27,8 @@ message says which, and points to the log).
 - **"residues with missing heavy atoms"**: crystal structures often lack side-chain atoms. martinize2
   cannot place a bead without atoms (it writes `nan`), so MDBuddy rebuilds them with PDBFixer and
   relaxes only the rebuilt atoms with OpenMM (`01_clean/repair_pdbfixer.py`). Install with
-  `pip install pdbfixer`. Missing *residues* (gaps) are never built.
+  `pip install pdbfixer`. This runs on one thread so that it is reproducible, which can take a
+  minute or more for large complexes. Missing *residues* (gaps) are never built.
 
 ## orient
 - **hydrophobic: "not a transmembrane protein"**: no hydrophobic belt was found. The protein may be

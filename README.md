@@ -98,7 +98,7 @@ Examples: [`examples/protein_islands_m3.yaml`](examples/protein_islands_m3.yaml)
 |---|---|---|
 | Python ≥ 3.9, PyYAML | everything | |
 | vermouth (martinize2) | coarse-graining | `pip install vermouth` |
-| COBY (tested 1.0.15) | membrane, insertion, solvation | `pip install COBY` |
+| COBY 1.0.15 (this version only: 1.0.16 renamed its lipid libraries) | membrane, insertion, solvation | `pip install "COBY==1.0.15"` |
 | DSSP 2.2.1/3.0.0 **or** mdtraj | secondary structure | `pip install mdtraj` or `conda install -c salilab dssp` |
 | PDBFixer (OpenMM) | rebuilding missing side-chain atoms (most crystal structures) | `pip install pdbfixer` |
 | matplotlib | imported by COBY 1.0.15 but not installed with it | `pip install matplotlib` |
@@ -150,7 +150,7 @@ More examples: [`examples/`](examples).
 
 ```
 kcsa_popc_m3/
-  spec.resolved.yaml    mdbuddy.lock.json    CITATIONS.md
+  spec.resolved.yaml    mdbuddy.lock.json    CITATIONS.md    inputs/
   00_input/  01_clean/  02_cg/  03_membrane/
   gromacs/
     step5_input.gro  topol.top  toppar/  index.ndx
@@ -167,7 +167,14 @@ File names follow CHARMM-GUI conventions, so existing analysis scripts keep work
   MikkelDA/COBY) and **verified by SHA-256** before use. A mismatch stops the build.
 - `mdbuddy.lock.json` records tool versions, the input structure checksum, every
   parameter file with its source and checksum, every command line, and output checksums.
-- Random seeds (COBY placement, initial velocities) come from the spec.
+- Random seeds (rebuilt atoms, COBY placement, initial velocities) come from the spec. Rebuilding on
+  the same machine with the same tool versions gives identical coordinates and topology. Another CPU
+  or OpenMM version can shift side-chain atoms that PDBFixer had to rebuild.
+- `spec.resolved.yaml` and `inputs/` (copies of every file the spec names) make the build folder
+  self-contained: move it anywhere and `mdbuddy build spec.resolved.yaml` rebuilds it in `rebuild/`.
+- `--from <stage>` is refused if a setting or input file used by an earlier stage has changed, so the
+  lock file always describes the system in the folder.
+- `--force` only deletes folders that MDBuddy made, and only after the new spec has passed its checks.
 - `03_membrane/coby_build.py` and `02_cg/martinize2_cmd.sh` let you re-run any step by hand.
 
 ## Development

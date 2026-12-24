@@ -242,7 +242,7 @@ MDRUN_FLAGS="-nt 8" ./run.sh  # pass flags to mdrun
 | index.ndx | groups Protein, MEMBRANE, SOLVENT, SOLU_MEMB, BB, System |
 {stage_rows}
 
-Rebuild from scratch: `mdbuddy build ../spec.resolved.yaml`
+Rebuild from scratch: `mdbuddy build ../spec.resolved.yaml` (writes to `../rebuild/`, changes nothing here)
 """
 
 

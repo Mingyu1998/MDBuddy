@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from mdbuddy import forcefields
+from mdbuddy import doctor, forcefields
 from mdbuddy.structure import Atom, write_pdb
 
 
@@ -219,6 +219,8 @@ def fake_tools(tmp_path: Path, monkeypatch):
     pydir.mkdir()
     (pydir / "COBY.py").write_text(FAKE_COBY)
     monkeypatch.setenv("PYTHONPATH", str(pydir))
+    # whatever COBY is really installed, the stand-in is the one that runs
+    monkeypatch.setattr(doctor, "coby_version_problem", lambda version=None: None)
 
     ffdir = tmp_path / "ffsrc"
     ffdir.mkdir()
