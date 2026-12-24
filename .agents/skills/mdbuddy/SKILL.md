@@ -175,6 +175,10 @@ Finish with:
    the ladder: `./run.sh step6.3` from a stage to the end, `./run.sh step6.0 step6.7` to
    equilibrate and stop before production, `./run.sh '' step6.7` for the same written as
    "up to". Names may be shortened to a unique prefix; an unknown name is an error.
+   If a run stops, the same command continues it: finished stages are skipped, an interrupted one
+   resumes from its checkpoint. `FRESH=1` runs the chosen stages again from their start.
+   On a SLURM cluster, `submit_slurm.sh` wraps `run.sh` and resubmits itself when the time is up. The
+   user must edit the lines marked EDIT (partition, account, module) first.
 4. Reproducibility: `mdbuddy.lock.json` records tool versions, input and parameter checksums and
    every command. `mdbuddy build spec.resolved.yaml` in the output folder rebuilds the system in
    `rebuild/`, using the input copies in `inputs/`. Coordinates are identical on the same machine and
@@ -182,6 +186,14 @@ Finish with:
 5. `CITATIONS.md`: remind them to cite Martini, martinize2, COBY, OPM and, when used, OpenMM/PDBFixer,
    the hydrophobicity scale or the self-assembly method.
 6. Anything you were unsure about (gaps, orientation, DSSP version, unpinned files).
+
+## After the run
+
+`mdbuddy analyse <output>` (MCP: `analyse`) checks the last trajectory, also after equilibration only:
+box, area per lipid, thickness, protein tilt, depth and RMSD. Relay every `WARNING`. "Still changes" means
+continue the run; "shrank" means look for buckling or a gel phase before trusting anything. No warning
+means no sign of a problem in these numbers, not that the simulation is converged. The area per lipid is
+approximate when there is a protein.
 
 ## Placing a protein without OPM data
 

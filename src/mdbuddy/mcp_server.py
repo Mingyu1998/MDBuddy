@@ -81,6 +81,9 @@ def t_build(spec_path: str, from_stage: str = "fetch", until_stage: str = "check
         return {"ok": False, "problems": exc.problems}
     except RuntimeError as exc:
         return {"ok": False, "error": str(exc), "log": log}
+    except Exception as exc:  # noqa: BLE001 - keep the stage log, which says how far the build got
+        traceback.print_exc(file=sys.stderr)
+        return {"ok": False, "error": f"unexpected {type(exc).__name__}: {exc}", "log": log}
     out = Path(result["output_dir"])
     return {"ok": True, "log": log, "output_dir": str(out), "gromacs_dir": str(out / "gromacs"),
             "lock": str(result["lock"]), "readme": (out / "gromacs" / "README.md").read_text()
@@ -159,6 +162,11 @@ def t_selfassembly_check(build_dir: str, gro: str = ""):
     return res
 
 
+def t_analyse(build_dir: str, trajectory: str = ""):
+    from . import analyse
+    return analyse.analyse(Path(build_dir), Path(trajectory) if trajectory else None)
+
+
 _STAGES = ["fetch", "clean", "orient", "forcefield", "martinize", "membrane", "gromacs", "check"]
 TOOLS: dict[str, tuple[Callable, str, dict, bool]] = {
     # name: (function, description, input schema, read_only)
@@ -202,6 +210,11 @@ TOOLS: dict[str, tuple[Callable, str, dict, bool]] = {
                            "protein span it, and the orientation spec for a clean COBY rebuild.",
                            _schema({"build_dir": {"type": "string"}, "gro": {"type": "string"}},
                                    ["build_dir"]), False),
+    "analyse": (t_analyse, "After a simulation: is the system stable? Box, area per lipid, bilayer thickness, "
+                "protein tilt/depth/RMSD, and warnings. Relay every warning to the user.",
+                _schema({"build_dir": {"type": "string"},
+                         "trajectory": {"type": "string", "description": "default: the last step*.xtc"}},
+                        ["build_dir"]), True),
 }
 
 

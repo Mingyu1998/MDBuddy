@@ -134,3 +134,12 @@ message says which, and points to the log).
   `MDRUN_FLAGS="-nt 16" ./run.sh`, or `MDRUN_FLAGS="-pin off" ./run.sh`.
   Worth setting `MDRUN_FLAGS` anyway: on a small CG system more threads is often slower
   (18968 beads ran at 5446 ns/day on 16 threads and 4807 on 32).
+
+## running (run.sh)
+- **It stopped (time limit, crash, killed job)**: run the same command again. If the last lines show an
+  mdrun error rather than a time limit, read `<stage>.log` first.
+- **"already finished" but you want it again**: `FRESH=1 ./run.sh <stage>`. Do this after changing the
+  spec and rebuilding from `gromacs`, too: the `.mdp` files are new, the old results are not.
+- **A finished stage runs again after copying the folder**: `run.sh` compares file times. Copy with
+  `rsync -a`, `cp -a` or `scp -p`, which keep them.
+- **`submit_slurm.sh` is rejected**: set the partition, account and GPU request your cluster wants.

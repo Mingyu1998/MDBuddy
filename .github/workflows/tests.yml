@@ -1,0 +1,76 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * 1"  # weekly: catches upstream releases and moved downloads
+
+permissions:
+  contents: read
+
+concurrency:  # a newer push to the same branch replaces the running tests
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e ".[dev]"
+      - run: pytest
+
+  package:  # a normal (not editable) install must work without the repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install .
+      - run: |
+          cd "$RUNNER_TEMP"
+          mdbuddy skill install --agent all
+          test -f ~/.claude/skills/mdbuddy/references/spec_reference.md
+          mdbuddy lipids show POPC
+          mdbuddy init demo && mdbuddy validate demo.yaml
+
+  build:  # the documented install, with the real tools: build, grompp, minimise, first NPT stage
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        example: [kcsa_popc_m3, kcsa_asym_go_m3, kcsa_bacterial_m22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y gromacs
+      - run: pip install -e ".[build]"
+      - run: mdbuddy doctor
+      - run: mdbuddy build examples/${{ matrix.example }}.yaml
+      - name: grompp really ran
+        run: grep -q "passed with 0 warnings" examples/${{ matrix.example }}/mdbuddy.lock.json
+      - run: examples/${{ matrix.example }}/gromacs/run.sh "" step6.2
+        env:
+          MDRUN_FLAGS: "-ntmpi 1"
+      - run: mdbuddy analyse examples/${{ matrix.example }} || test $? -eq 3
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ${{ matrix.example }}
+          path: |
+            examples/${{ matrix.example }}/**/*.log
+            examples/${{ matrix.example }}/mdbuddy.lock.json
+          include-hidden-files: true

@@ -52,6 +52,7 @@ mdbuddy init kcsa --pdb-id 1bl8   # commented spec template
 mdbuddy validate kcsa.yaml        # every setting, defaults filled in
 mdbuddy build kcsa.yaml           # -> kcsa/gromacs/
 cd kcsa/gromacs && ./run.sh         # or ./run.sh step6.0 step6.7 for part of the ladder
+mdbuddy analyse kcsa              # afterwards: is it stable?
 ```
 
 ## Proteins without OPM data
@@ -163,10 +164,18 @@ kcsa_popc_m3/
     step5_input.gro  topol.top  toppar/  index.ndx
     step6.0_minimization.mdp (-DFLEXIBLE)  step6.1_minimization.mdp
     step6.2 … step6.7_equilibration.mdp  step7_production.mdp
-    run.sh  README.md
+    run.sh  submit_slurm.sh  README.md
 ```
 
 File names follow CHARMM-GUI conventions, so existing analysis scripts keep working.
+
+`run.sh` can be stopped at any time: run it again and it skips finished stages and continues the
+interrupted one from its checkpoint. `submit_slurm.sh` is a SLURM template that resubmits itself until
+everything has run.
+
+`mdbuddy analyse <build>` reads the trajectory and reports the box, area per lipid, bilayer thickness and
+the protein's tilt, depth and RMSD, with a warning when the membrane is still drifting, shrinking or the
+protein has moved.
 
 ## Reproducibility
 
@@ -192,11 +201,12 @@ pytest
 ```
 
 The tests use small stand-ins for martinize2, COBY and the force-field downloads, so
-they run anywhere without the real tools.
+they run anywhere without the real tools. CI also builds three examples with the real tools and runs
+minimisation and the first NPT stage in GROMACS.
 
 ## Status
 
-v0.3.0. Tested end-to-end with the real tools (martinize2 0.15.0, COBY 1.0.15, PDBFixer/OpenMM 8)
+v0.4.0. Tested end-to-end with the real tools (martinize2 0.15.0, COBY 1.0.15, PDBFixer/OpenMM 8)
 and, for everything below, with **GROMACS 2021.4**: `gmx grompp -maxwarn 0` plus minimisation and
 at least the first NPT stage, run and checked.
 
@@ -210,6 +220,9 @@ at least the first NPT stage, run and checked.
 | Membrane patch with a lipid domain | 50 nm POPC/POPE/CHOL with a DPPC/CHOL circle (hole + patch) | EM + 425 ps NPT; the domain boundary roughens to ~0.9 nm in 175 ps and then holds |
 | Asymmetric outer membrane | Re-LPS outer leaflet + POPE/POPG inner, custom lipid imported into COBY | EM + NPT |
 | …the same with an accelerated Re-LPS | a modified-LJ core force field via `forcefield_files.replace` | EM + NPT |
+
+v0.4.0 was also checked with GROMACS 2022.4 and 2026.3 (KcsA in every force field, KcsA with K⁺, BetP with
+45 selenomethionines, the 50 nm patch): `grompp` without warnings, and KcsA/POPC through equilibration.
 
 Please open an issue with the `mdbuddy.lock.json` of any build that fails.
 

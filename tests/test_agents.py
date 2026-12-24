@@ -5,9 +5,10 @@ import json
 import re
 from pathlib import Path
 
+import pytest
 import yaml
 
-from mdbuddy import mcp_server
+from mdbuddy import __version__, cli, mcp_server
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -42,8 +43,9 @@ def test_mcp_tool_calls(tmp_path):
     assert wrong["result"]["isError"] is True
 
 
-def test_skill_mirror_is_identical():
-    a, b = ROOT / "skills" / "mdbuddy", ROOT / ".agents" / "skills" / "mdbuddy"
+@pytest.mark.parametrize("copy", [".agents/skills/mdbuddy", "src/mdbuddy/skill"])
+def test_skill_mirror_is_identical(copy):
+    a, b = ROOT / "skills" / "mdbuddy", ROOT / copy
     files_a = sorted(p.relative_to(a) for p in a.rglob("*") if p.is_file())
     files_b = sorted(p.relative_to(b) for p in b.rglob("*") if p.is_file())
     assert files_a == files_b, "run: python tools/sync_skill.py"
@@ -56,3 +58,13 @@ def test_skill_frontmatter_follows_agent_skills_spec():
     front = yaml.safe_load(text.split("---")[1])
     assert front["name"] == "mdbuddy" and re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", front["name"])
     assert 1 <= len(front["description"]) <= 1024
+
+
+def test_versions_agree():
+    assert json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text())["version"] == __version__
+
+
+def test_skill_install(tmp_path, capsys):
+    assert cli.main(["skill", "install", "--dest", str(tmp_path)]) == 0
+    assert (tmp_path / "mdbuddy" / "SKILL.md").exists()
+    assert (tmp_path / "mdbuddy" / "references" / "spec_reference.md").exists()

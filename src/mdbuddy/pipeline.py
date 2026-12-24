@@ -9,13 +9,14 @@ still match the spec.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import Callable, Optional
 
 from . import (assemble, cgprotein, citations, doctor, fetch, forcefields, lipids, martinize, membrane, prepare,
                topology, workspace)
-from .provenance import Lock, sha256
+from .provenance import CommandError, Lock, sha256
 from .structure import read_pdb
 from . import tools
 from .tools import find_gmx
@@ -423,6 +424,14 @@ def grompp_check_stages(gmx_dir: Path) -> list[str]:
     return list(dict.fromkeys([names[0], md[0], md[-1]])) if md else names[:1]
 
 
+def grompp_messages(log: str) -> str:
+    """The WARNING, ERROR and fatal-error blocks of a grompp log (its last lines rarely say why)."""
+    blocks = re.findall(r"^(?:WARNING|ERROR) \d+ .*?(?=\n\s*\n|\Z)|^Fatal error:\n.*?(?=\n\s*\n|\Z)", log, re.M | re.S)
+    if any(not b.startswith("Fatal") for b in blocks):
+        blocks = [b for b in blocks if "Too many warnings" not in b]
+    return "\n".join(blocks)
+
+
 def grompp_dry_run(gmx_dir: Path, lock: Lock, entry: dict) -> Optional[str]:
     """Run grompp (-maxwarn 0) on representative stages to catch topology/mdp errors."""
     gmx = find_gmx()
@@ -435,7 +444,12 @@ def grompp_dry_run(gmx_dir: Path, lock: Lock, entry: dict) -> Optional[str]:
         cmd = [gmx, "grompp", "-f", f"../{stage}.mdp", "-c", "../step5_input.gro",
                "-r", "../step5_input.gro", "-p", "../topol.top", "-n", "../index.ndx",
                "-o", "check.tpr", "-po", "check.mdout.mdp", "-maxwarn", "0"]
-        lock.run(entry, cmd, cwd=check_dir, log_name=f"grompp_{stage}.log")
+        log_name = f"grompp_{stage}.log"
+        try:
+            lock.run(entry, cmd, cwd=check_dir, log_name=log_name)
+        except CommandError as exc:
+            found = grompp_messages((check_dir / log_name).read_text())
+            raise BuildError(f"gmx grompp rejects {stage}.mdp:\n{found or exc}\nfull log: {check_dir / log_name}") from exc
         for f in ("check.tpr", "check.mdout.mdp"):
             (check_dir / f).unlink(missing_ok=True)
     return f"passed with 0 warnings for {', '.join(stages)}"

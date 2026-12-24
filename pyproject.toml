@@ -1,14 +1,15 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "mdbuddy"
-version = "0.3.0"
+dynamic = ["version"]
 description = "Agentic, reproducible builder for Martini coarse-grained membrane-protein systems in GROMACS"
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 authors = [{ name = "Mingyu Qin" }]
 dependencies = ["pyyaml>=5.1"]
 
@@ -25,7 +26,10 @@ mdbuddy = "mdbuddy.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-mdbuddy = ["data/*.json"]
+mdbuddy = ["data/*.json", "skill/*.md", "skill/references/*.md"]
+
+[tool.setuptools.dynamic]
+version = { attr = "mdbuddy.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

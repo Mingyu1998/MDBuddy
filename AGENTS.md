@@ -18,13 +18,14 @@ The same tools are available over MCP: `mdbuddy mcp` (setup: `docs/agents.md`).
   `forcefields`, `martinize` (+ `cgprotein` for pre-coarse-grained `cg_proteins`), `membrane` (COBY,
   incl. the `coby:` passthrough; also the self-assembly soup), `assemble` (GROMACS folder,
   validation), `mdp`. `workspace` guards the build folder (what `--force` may delete, what `--from`
-  may reuse, the `inputs/` copies). Also `lipids` (names across Martini versions), `selfassembly` (analysis),
+  may reuse, the `inputs/` copies). Also `lipids` (names across Martini versions), `selfassembly` and `analyse` (post-run checks),
   `viewer` (HTML placement viewer), `mcp_server` (stdlib MCP server), `cli`.
 - `skills/mdbuddy/`: the agent skill (SKILL.md + references), canonical copy. After editing it run
-  `python tools/sync_skill.py` (mirrors it to `.agents/skills/mdbuddy`; a test checks they match).
+  `python tools/sync_skill.py` (mirrors it to `.agents/skills/mdbuddy` and `src/mdbuddy/skill`; a test
+  checks they match).
   Keep it in sync with CLI flags and spec keys, and keep SKILL.md agent-neutral.
-- The spec schema lives in `spec.py` (`DEFAULTS`, `_validate`). New keys need a default,
-  validation, and an entry in `skills/mdbuddy/references/spec_reference.md`.
+- The spec schema lives in `spec.py` (`DEFAULTS`, `_validate`) and `checks.py` (types and ranges). New keys
+  need a default, validation, and an entry in `skills/mdbuddy/references/spec_reference.md`.
 - New spec keys also need an entry in `workspace.FIRST_STAGE` (the first stage that uses them), and new
   keys that name files must be handled in `workspace._rewrite_paths`.
 - COBY is pinned to the version `data/lipids.json` was made with. To move to a newer one, regenerate

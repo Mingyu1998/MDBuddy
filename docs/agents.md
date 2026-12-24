@@ -5,10 +5,10 @@ MDBuddy works with any agent in three ways. Use whichever your agent supports, o
 | Way | What the agent gets | Works with |
 |---|---|---|
 | **Skill** (`SKILL.md`, [Agent Skills](https://agentskills.io) format) | the full procedure: what to ask, how to read each build stage, the rules | Claude Code, OpenAI Codex, Gemini CLI and other Agent Skills clients |
-| **MCP server** (`mdbuddy mcp`) | 10 typed tools: doctor, write/validate spec, build, lipid lookup/convert/search, orientation guess/viewer, self-assembly check | any MCP client: Claude Code/Desktop, Codex, Gemini CLI, Cursor, VS Code/Copilot, ... |
+| **MCP server** (`mdbuddy mcp`) | 11 typed tools: doctor, write/validate spec, build, lipid lookup/convert/search, orientation guess/viewer, self-assembly check, post-run analysis | any MCP client: Claude Code/Desktop, Codex, Gemini CLI, Cursor, VS Code/Copilot, ... |
 | **CLI + AGENTS.md** | shell commands with `--json` output, and repository instructions | any agent that can run a shell |
 
-Install MDBuddy first, from a clone (the skill files live in the repository):
+Install MDBuddy first:
 
 ```bash
 git clone https://github.com/Mingyu1998/mdbuddy && cd mdbuddy
@@ -52,7 +52,7 @@ the Python standard library. It was tested with the official MCP Python SDK clie
 a minute or more, so allow a generous tool timeout if your client has one (Codex: `tool_timeout_sec`).
 
 Tools: `doctor`, `write_spec`, `validate_spec`, `build`, `lipids_show`, `lipids_convert`,
-`lipids_search`, `orient_guess`, `orient_view`, `selfassembly_check`. An agent that only has MCP still
+`lipids_search`, `orient_guess`, `orient_view`, `selfassembly_check`, `analyse`. An agent that only has MCP still
 benefits from the skill text. Point it at `skills/mdbuddy/SKILL.md`, or paste it into its instructions.
 
 ## 3. CLI + AGENTS.md

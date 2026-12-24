@@ -1,4 +1,4 @@
-"""Command line: mdbuddy doctor | init | validate | build | stages."""
+"""Command line: mdbuddy doctor | init | validate | build | analyse | ... (`mdbuddy --help`)."""
 
 from __future__ import annotations
 
@@ -240,6 +240,17 @@ def cmd_selfassembly(args) -> int:
     return 0 if res["bilayer_formed"] else 3
 
 
+def cmd_analyse(args) -> int:
+    from . import analyse
+    try:
+        res = analyse.analyse(Path(args.build), Path(args.traj) if args.traj else None)
+    except (analyse.AnalysisError, spec_mod.SpecError, OSError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(json.dumps(res, indent=2) if args.json else analyse.report(res))
+    return 3 if res["warnings"] else 0
+
+
 SKILL_DIRS = {
     # agent: (user-level, project-level) skill directories (Agent Skills / SKILL.md format)
     "claude": ("~/.claude/skills", ".claude/skills"),
@@ -250,11 +261,7 @@ SKILL_DIRS = {
 
 
 def skill_source() -> Path:
-    src = Path(__file__).resolve().parents[2] / "skills" / "mdbuddy"
-    if not (src / "SKILL.md").exists():
-        raise SystemExit("skill files not found next to the package: install MDBuddy from a clone "
-                         "(git clone ...; pip install -e .) or copy skills/mdbuddy by hand")
-    return src
+    return Path(__file__).resolve().parent / "skill"  # a copy of skills/mdbuddy (tools/sync_skill.py)
 
 
 def cmd_skill(args) -> int:
@@ -362,6 +369,13 @@ def main(argv=None) -> int:
     p.add_argument("--gro", help="final frame (default: gromacs/step7_self_assembly.gro)")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_selfassembly)
+
+    p = sub.add_parser("analyse", aliases=["analyze"], help="after a run: is the system stable? (box, area per "
+                       "lipid, thickness, protein tilt)")
+    p.add_argument("build", help="the build directory (contains spec.resolved.yaml and gromacs/)")
+    p.add_argument("--traj", help="trajectory (default: the last step*.xtc in gromacs/)")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_analyse)
 
     p = sub.add_parser("skill", help="install the MDBuddy agent skill (SKILL.md) for an AI coding agent")
     p.add_argument("action", choices=("install",))
