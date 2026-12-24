@@ -40,6 +40,7 @@ and the exact install command for each missing item. Then:
 
 - **Required item missing** (martinize2/vermouth, COBY, DSSP or mdtraj, PyYAML). Note that
   `pip install COBY` misses matplotlib; doctor reports that as "import COBY fails".
+  A `FAIL` on COBY means a version MDBuddy does not work with: only COBY 1.0.15 does.
   stop and ask the user to install it, or ask permission before you install it.
   Do not install anything without asking. Never try to build anyway.
 - **PDBFixer missing** (optional but usually needed): crystal structures often lack side-chain
@@ -71,6 +72,8 @@ compact table, and ask them to confirm or change it. Do not ask one question at 
 | Box | auto: protein + 3 nm lipid per side, 2.5 nm water above/below | Several proteins or no protein: give `[x, y, z]` (or `from_structure`) |
 | Production | 1000 ns, 20 fs | |
 
+For large membranes (tens of nm), keep `simulation.pair_list: fixed` unless the run uses GROMACS 2024 or
+later; `auto` is about 20% faster there. The reason is in `references/mdp_parameters.md`.
 If the user asks about simulation parameters, `references/mdp_parameters.md` explains every mdp line
 and how it differs from the lab's reference files. Read `references/decisions.md` for the science behind each choice (elastic
 parameters, Go vs elastic, Martini 2 vs 3, lipid names per force field, leaflet
@@ -111,8 +114,16 @@ mdbuddy build <name>.yaml
 
 The build prints a summary after each stage. Act on it:
 
-- **clean**: report chains, dropped ligands/waters, residues whose missing heavy atoms were
-  rebuilt with PDBFixer (named in the log), and **gaps** (missing loops).
+- **clean**: report chains, residues whose missing heavy atoms were rebuilt with PDBFixer (named in
+  the log), and **gaps** (missing loops). Also relay what was changed or removed:
+  - `converted n x MSE -> MET`: automatic, no decision needed.
+  - `removed hetero groups`: ligands, ions, lipids, detergents. Ask if one matters for the question
+    (a pore ion, a bound cofactor). Ions can be kept with `protein.keep_hetatm`; say that K+ uses the
+    sodium bead and that kept ions are only held during equilibration. Other ligands need a CG model
+    from the user.
+  - `WARNING ... modified residue(s) ... removed, which breaks the chain`: do not leave this. Ask
+    whether to build it as the suggested standard residue (`protein.convert_residues`), and say what is
+    lost: a phosphoserine loses its -2 charge.
   Gaps are not filled. A gap inside the membrane is a problem, and a short gap in a
   solvent-exposed loop is usually acceptable with an elastic network. Tell the user
   which it is, and suggest modelling the loop first (MODELLER, AlphaFold) if it matters.
@@ -135,7 +146,11 @@ The build prints a summary after each stage. Act on it:
 
 Resume after fixing a later stage instead of rebuilding everything:
 `mdbuddy build <name>.yaml --from martinize` (stages: `mdbuddy stages`).
-An existing output directory is never overwritten unless you pass `--force`. Ask first.
+`--from` is refused if the spec or an input file changed in a way that affects an earlier stage. The
+message names the setting and the stage to resume from; use that one.
+An existing output directory is never overwritten unless you pass `--force`. Ask first: it deletes the
+whole build, including any trajectories in `gromacs/`. MDBuddy refuses to delete a folder it did not
+make, or one that holds the spec or its input files.
 
 Failures and fixes are listed in `references/troubleshooting.md`.
 
@@ -160,11 +175,25 @@ Finish with:
    the ladder: `./run.sh step6.3` from a stage to the end, `./run.sh step6.0 step6.7` to
    equilibrate and stop before production, `./run.sh '' step6.7` for the same written as
    "up to". Names may be shortened to a unique prefix; an unknown name is an error.
-4. Reproducibility: `spec.resolved.yaml` plus `mdbuddy.lock.json` (tool versions,
-   input and parameter checksums, every command) rebuild the same system.
+   If a run stops, the same command continues it: finished stages are skipped, an interrupted one
+   resumes from its checkpoint. `FRESH=1` runs the chosen stages again from their start.
+   On a SLURM cluster, `submit_slurm.sh` wraps `run.sh` and resubmits itself when the time is up. The
+   user must edit the lines marked EDIT (partition, account, module) first.
+4. Reproducibility: `mdbuddy.lock.json` records tool versions, input and parameter checksums and
+   every command. `mdbuddy build spec.resolved.yaml` in the output folder rebuilds the system in
+   `rebuild/`, using the input copies in `inputs/`. Coordinates are identical on the same machine and
+   tool versions; elsewhere, side-chain atoms rebuilt by PDBFixer can differ slightly.
 5. `CITATIONS.md`: remind them to cite Martini, martinize2, COBY, OPM and, when used, OpenMM/PDBFixer,
    the hydrophobicity scale or the self-assembly method.
 6. Anything you were unsure about (gaps, orientation, DSSP version, unpinned files).
+
+## After the run
+
+`mdbuddy analyse <output>` (MCP: `analyse`) checks the last trajectory, also after equilibration only:
+box, area per lipid, thickness, protein tilt, depth and RMSD. Relay every `WARNING`. "Still changes" means
+continue the run; "shrank" means look for buckling or a gel phase before trusting anything. No warning
+means no sign of a problem in these numbers, not that the simulation is converged. The area per lipid is
+approximate when there is a protein.
 
 ## Placing a protein without OPM data
 

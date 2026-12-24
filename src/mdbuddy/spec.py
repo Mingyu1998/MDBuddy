@@ -1,8 +1,8 @@
 """System specification: the single YAML file that fully describes a build.
 
 Everything MDBuddy does is driven by a spec. Defaults are filled in here, so the
-resolved spec written next to the outputs (``spec.resolved.yaml``) is enough to
-rebuild the same system.
+resolved spec written next to the outputs (``spec.resolved.yaml``, with copies of the
+input files in ``inputs/``) is enough to rebuild the same system.
 """
 
 from __future__ import annotations
@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Any, Optional
 
 import yaml
+
+from . import checks
 
 SPEC_VERSION = 1
 
@@ -33,6 +35,9 @@ PROTEIN_MODELS = ("elastic", "go", "none")
 SOURCES = ("opm", "rcsb", "file", "none")
 ORIENTATIONS = ("opm", "as_is", "manual", "hydrophobic", "self_assembly")
 TOPOLOGY_RULES = ("positive_inside", "as_found", "flip")
+STANDARD_RESIDUES = ("ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY", "HIS", "ILE", "LEU", "LYS", "MET", "PHE",
+                     "PRO", "SER", "THR", "TRP", "TYR", "VAL")
+PAIR_LISTS = ("fixed", "auto")
 POSRES = ("none", "backbone", "all")
 TC_GROUP_CHOICES = (["Protein", "MEMBRANE", "SOLVENT"], ["SOLU_MEMB", "SOLVENT"], ["MEMBRANE", "SOLVENT"], ["System"])
 CG_PROTEIN_KEYS = {"structure", "topology", "itps", "moleculetypes", "placement", "cx", "cy", "cz", "rx", "ry", "rz",
@@ -40,7 +45,7 @@ CG_PROTEIN_KEYS = {"structure", "topology", "itps", "moleculetypes", "placement"
 # COBY arguments MDBuddy generates itself; coby.kwargs may not override them
 COBY_RESERVED = {"box", "box_type", "protein", "membrane", "solvation", "itp_input", "out_sys", "out_top", "out_log",
                  "sn", "randseed", "params"}
-NON_RECURSIVE = ("lipids", "lipid_apl", "kwargs", "replace")
+NON_RECURSIVE = ("convert_residues", "lipids", "lipid_apl", "kwargs", "replace")
 COMM_GROUP_CHOICES = (["SOLU_MEMB", "SOLVENT"], ["System"])
 
 DEFAULTS: dict[str, Any] = {
@@ -54,6 +59,7 @@ DEFAULTS: dict[str, Any] = {
         "path": None,
         "chains": None,
         "keep_hetatm": [],
+        "convert_residues": {},  # modified -> standard residue, e.g. {SEP: SER}; MSE -> MET always
         "repair": "auto",  # rebuild missing heavy atoms with PDBFixer: auto | off
         "orientation": None,  # filled from source: opm -> "opm", else "as_is"
         "membrane_center_z": 0.0,  # Angstrom, in the input frame (orientation: as_is)
@@ -135,6 +141,9 @@ DEFAULTS: dict[str, Any] = {
         # topology has bonds too stiff for 20 fs (cg_proteins reports the safe maximum);
         # the equilibration ramp is capped at this value too, keeping each stage's duration.
         "timestep_fs": 20.0,
+        # fixed: rlist 1.35 nm, renewed every 20 steps (0.4 ps). auto: GROMACS chooses, which before
+        # GROMACS 2024 can buckle large membranes (see mdp_parameters.md).
+        "pair_list": "fixed",
         "output_ps": 500.0,
         "coupling_groups": ["Protein", "MEMBRANE", "SOLVENT"],
         "comm_groups": ["SOLU_MEMB", "SOLVENT"],
@@ -155,9 +164,15 @@ def _merge(defaults: dict, user: dict, path: str, problems: list[str]) -> dict:
     out = copy.deepcopy(defaults)
     for key, value in user.items():
         if key not in defaults:
-            problems.append(f"unknown key '{path}{key}'")
+            problems.append(checks.unknown_key(path, key, defaults))
             continue
-        if isinstance(defaults[key], dict) and key not in NON_RECURSIVE and isinstance(value, dict):
+        if isinstance(defaults[key], dict):
+            if value is None:  # a section with nothing in it, e.g. all its lines commented out
+                continue
+            if not isinstance(value, dict):
+                problems.append(f"{path}{key}: {value!r} should be a section with settings ({', '.join(defaults[key]) or 'name: value'})")
+                continue
+        if isinstance(defaults[key], dict) and key not in NON_RECURSIVE:
             out[key] = _merge(defaults[key], value, f"{path}{key}.", problems)
         else:
             out[key] = value
@@ -260,7 +275,7 @@ class Spec:
         return yaml.safe_dump(self.data, sort_keys=False)
 
 
-_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")  # also a folder name: not ".", ".." or "-x"
 
 
 def _validate(d: dict, problems: list[str]) -> None:
@@ -268,7 +283,8 @@ def _validate(d: dict, problems: list[str]) -> None:
                         d["solvent"], d["simulation"])
 
     if not d["name"] or not _NAME_RE.match(str(d["name"])):
-        problems.append("'name' is required and may only contain letters, digits, '_', '-', '.'")
+        problems.append("'name' is required and may only contain letters, digits, '_', '-', '.' "
+                        "(not starting with '.' or '-')")
 
     if p["source"] not in SOURCES:
         problems.append(f"protein.source must be one of {SOURCES}")
@@ -308,14 +324,9 @@ def _validate(d: dict, problems: list[str]) -> None:
     if d["membrane"]["box"] == "from_structure" and not cgp:
         problems.append("membrane.box: from_structure needs cg_proteins (it uses the first structure's box)")
     la = d["membrane"]["lipid_apl"]
-    if not isinstance(la, dict) or not all(isinstance(v, (int, float)) and v > 0 for v in la.values()):
+    if not isinstance(la, dict):
         problems.append("membrane.lipid_apl must map lipid names to areas per lipid in nm^2")
     c = d["coby"]
-    for key in ("membrane_args", "protein_args", "solvation_args"):
-        if not isinstance(c[key], str):
-            problems.append(f"coby.{key} must be a string of COBY sub-arguments")
-    if not isinstance(c["membranes"], list) or not all(isinstance(m, str) for m in c["membranes"]):
-        problems.append("coby.membranes must be a list of COBY membrane strings")
     if not isinstance(c["kwargs"], dict):
         problems.append("coby.kwargs must be a mapping of COBY keyword arguments")
     else:
@@ -324,6 +335,10 @@ def _validate(d: dict, problems: list[str]) -> None:
         if clash:
             problems.append(f"coby.kwargs may not set {clash}: MDBuddy generates them (use membrane.*, "
                             "coby.membranes, coby.*_args or the spec instead)")
+    conv = p["convert_residues"]
+    if not isinstance(conv, dict) or not all(isinstance(k, str) and str(v).upper() in STANDARD_RESIDUES
+                                             for k, v in conv.items()):
+        problems.append("protein.convert_residues must map residue names to standard residues, e.g. {SEP: SER}")
     if p["repair"] not in ("auto", "off"):
         problems.append("protein.repair must be 'auto' (rebuild missing heavy atoms with PDBFixer) or 'off'")
     if p["orientation"] not in ORIENTATIONS:
@@ -346,12 +361,8 @@ def _validate(d: dict, problems: list[str]) -> None:
     sa = d["self_assembly"]
     if sa["lipid_count"] != "auto" and (not isinstance(sa["lipid_count"], int) or sa["lipid_count"] < 20):
         problems.append("self_assembly.lipid_count must be 'auto' or an integer >= 20")
-    if not isinstance(sa["water_per_lipid"], (int, float)) or sa["water_per_lipid"] < 5:
-        problems.append("self_assembly.water_per_lipid must be >= 5")
     if sa["align"] not in ("hydrophobic", "as_is"):
         problems.append("self_assembly.align must be 'hydrophobic' or 'as_is'")
-    if p["chains"] is not None and not isinstance(p["chains"], list):
-        problems.append("protein.chains must be a list of chain IDs or null")
 
     if cg["forcefield"] not in FORCEFIELDS:
         problems.append(f"coarse_grain.forcefield must be one of {tuple(FORCEFIELDS)}")
@@ -362,7 +373,8 @@ def _validate(d: dict, problems: list[str]) -> None:
     if cg["position_restraints"] not in POSRES:
         problems.append(f"coarse_grain.position_restraints must be one of {POSRES}")
     if not _NAME_RE.match(str(cg["molecule_name"])):
-        problems.append("coarse_grain.molecule_name may only contain letters, digits, '_', '-', '.'")
+        problems.append("coarse_grain.molecule_name may only contain letters, digits, '_', '-', '.' "
+                        "(not starting with '.' or '-')")
     mc = cg["merge_chains"]
     if not (mc in ("auto", "all", "none") or isinstance(mc, list)):
         problems.append("coarse_grain.merge_chains must be auto, all, none, or a list like [[A, B], [C, D]]")
@@ -374,24 +386,19 @@ def _validate(d: dict, problems: list[str]) -> None:
             problems.append(f"membrane.{leaflet} must be a mapping of lipid name -> ratio")
             continue
         for lipid, ratio in comp.items():
-            if not isinstance(ratio, (int, float)) or ratio <= 0:
+            if not checks.is_number(ratio) or ratio <= 0:
                 problems.append(f"membrane.{leaflet}.{lipid}: ratio must be a positive number")
     box = m["box"]
     if box not in ("auto", "from_structure"):
         if (not isinstance(box, list) or len(box) != 3
-                or not all(isinstance(v, (int, float)) and v > 0 for v in box)):
+                or not all(checks.is_number(v) and v > 0 for v in box)):
             problems.append("membrane.box must be 'auto', 'from_structure' or [x, y, z] in nm")
     if m["box_type"] not in ("rectangular",):
         problems.append("membrane.box_type: only 'rectangular' is supported for membranes right now")
-    for key in ("apl", "lipid_padding", "water_padding"):
-        if not isinstance(m[key], (int, float)) or m[key] <= 0:
-            problems.append(f"membrane.{key} must be a positive number")
 
     if d["forcefield_files"]["martini3_lipids"] not in ("lipidome", "release2021"):
         problems.append("forcefield_files.martini3_lipids must be 'lipidome' (Martini 3 lipidome, 2025) "
                         "or 'release2021' (lipids of the original Martini 3 release)")
-    if not isinstance(s["salt_molarity"], (int, float)) or s["salt_molarity"] < 0:
-        problems.append("solvent.salt_molarity must be >= 0")
 
     rep = d["forcefield_files"]["replace"]
     if not isinstance(rep, dict) or not all(isinstance(k, str) and isinstance(v, str)
@@ -400,18 +407,15 @@ def _validate(d: dict, problems: list[str]) -> None:
 
     if sim["equilibration"] not in ("standard",):
         problems.append("simulation.equilibration: only 'standard' is available")
-    if not isinstance(sim["production_ns"], (int, float)) or sim["production_ns"] <= 0:
-        problems.append("simulation.production_ns must be > 0")
     if sim["coupling_groups"] not in TC_GROUP_CHOICES:
         problems.append("simulation.coupling_groups must be one of "
                         + ", ".join("[" + ", ".join(g) + "]" for g in TC_GROUP_CHOICES))
     if sim["comm_groups"] not in COMM_GROUP_CHOICES:
         problems.append("simulation.comm_groups must be one of "
                         + ", ".join("[" + ", ".join(g) + "]" for g in COMM_GROUP_CHOICES))
+    if sim["pair_list"] not in PAIR_LISTS:
+        problems.append(f"simulation.pair_list must be one of {PAIR_LISTS}")
     ts = sim["timestep_fs"]
-    if not isinstance(ts, (int, float)) or not 1.0 <= ts <= 40.0:
-        problems.append("simulation.timestep_fs must be between 1 and 40 fs (Martini standard: 20)")
-        ts = 20.0
     out_ps = sim["output_ps"]
     # energies are computed every 100 steps, so the output interval must be a multiple of that
     step_ps = 100 * float(ts) / 1000.0
@@ -436,6 +440,9 @@ def from_dict(user: dict, source_path: Optional[Path] = None) -> Spec:
     if ff in FORCEFIELDS:
         elastic = dict(FORCEFIELDS[ff]["elastic"])
         user_elastic = data["coarse_grain"]["elastic"] or {}
+        if not isinstance(user_elastic, dict):
+            problems.append(f"coarse_grain.elastic: {user_elastic!r} should be a section with settings (force, lower, upper)")
+            user_elastic = {}
         unknown = set(user_elastic) - set(elastic)
         if unknown:
             problems.append(f"unknown key(s) in coarse_grain.elastic: {sorted(unknown)}")
@@ -453,6 +460,8 @@ def from_dict(user: dict, source_path: Optional[Path] = None) -> Spec:
     if no_protein and "coupling_groups" not in (user.get("simulation") or {}):
         data["simulation"]["coupling_groups"] = ["MEMBRANE", "SOLVENT"]
 
+    if isinstance(data["coarse_grain"]["elastic"], dict):
+        checks.check_values(data, DEFAULTS, problems)
     _validate(data, problems)
     if problems:
         raise SpecError(problems)
@@ -462,7 +471,10 @@ def from_dict(user: dict, source_path: Optional[Path] = None) -> Spec:
 def load(path: str | Path) -> Spec:
     path = Path(path).resolve()
     with open(path) as fh:
-        user = yaml.safe_load(fh) or {}
+        try:
+            user = yaml.safe_load(fh) or {}
+        except yaml.YAMLError as exc:
+            raise SpecError([f"{path.name} is not valid YAML: {exc}"]) from exc
     return from_dict(user, source_path=path)
 
 

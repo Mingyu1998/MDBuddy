@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Mirror skills/mdbuddy (canonical; Claude Code plugin layout) to .agents/skills/mdbuddy.
+"""Mirror skills/mdbuddy (canonical; Claude Code plugin layout) to its two copies:
 
-.agents/skills/ is the cross-agent location read by Codex, Gemini CLI and other Agent Skills
-clients when they work inside this repository. A test fails if the two copies differ.
+* .agents/skills/mdbuddy  the cross-agent location read by Codex, Gemini CLI and other Agent Skills
+                          clients when they work inside this repository
+* src/mdbuddy/skill       shipped with the Python package, for `mdbuddy skill install`
+
+A test fails if a copy differs.
 """
 import shutil
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
-src, dst = root / "skills" / "mdbuddy", root / ".agents" / "skills" / "mdbuddy"
-if dst.exists():
-    shutil.rmtree(dst)
-shutil.copytree(src, dst)
-print(f"synced {src} -> {dst}")
+src = root / "skills" / "mdbuddy"
+for dst in (root / ".agents" / "skills" / "mdbuddy", root / "src" / "mdbuddy" / "skill"):
+    if dst.exists():
+        shutil.rmtree(dst)
+    shutil.copytree(src, dst)
+    print(f"synced {src} -> {dst}")

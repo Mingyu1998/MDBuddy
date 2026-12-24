@@ -22,7 +22,7 @@ from .fetch import USER_AGENT
 @dataclass
 class Check:
     name: str
-    status: str  # ok | missing | warn
+    status: str  # ok | missing | unsupported | warn
     required: bool
     version: Optional[str] = None
     detail: str = ""
@@ -53,11 +53,26 @@ def check_module(name: str, dist: Optional[str], required: bool, fix: str, purpo
     return Check(name, "ok", required, v, purpose)
 
 
-def check_coby() -> Check:
+def supported_coby() -> str:
+    """The COBY version the lipid table (and its parameter-library names) was made with."""
     from . import lipids
+    return lipids.database()["sources"]["coby"].split()[-1]
+
+
+def coby_version_problem(version: Optional[str] = None) -> Optional[str]:
+    """Why the installed COBY cannot be used, or None. COBY 1.0.16 renamed its lipid parameter
+    libraries (LTF, M2 -> M3_2025, M2_2015), so another version stops or builds other lipids."""
+    v, want = version or tools.module_version("COBY", "COBY"), supported_coby()
+    if v in (None, "unknown", want):
+        return None
+    return f"COBY {v} is installed, but MDBuddy works with COBY {want} only. Run: pip install \"COBY=={want}\""
+
+
+def check_coby() -> Check:
     v = tools.module_version("COBY", "COBY")
     if v is None:
-        return Check("COBY", "missing", True, None, "builds membrane, inserts protein, solvates", "pip install COBY")
+        return Check("COBY", "missing", True, None, "builds membrane, inserts protein, solvates",
+                     f'pip install "COBY=={supported_coby()}"')
     # COBY imports modules it does not declare as dependencies (e.g. matplotlib in 1.0.15),
     # so check that it really imports, in a separate interpreter like a build does.
     proc = subprocess.run([sys.executable, "-c", "import COBY"], stdout=subprocess.PIPE,
@@ -67,11 +82,9 @@ def check_coby() -> Check:
         missing = last[0].split("'")[1] if "No module named" in last[0] else None
         return Check("COBY", "missing", True, v, f"installed but `import COBY` fails: {last[0]}",
                      f"pip install {missing}" if missing else "reinstall COBY in this environment")
-    tested = lipids.database()["sources"]["coby"].split()[-1]
-    if v != tested:
-        return Check("COBY", "warn", True, v, "builds membrane, inserts protein, solvates",
-                     f"MDBuddy's lipid compatibility table was made with COBY {tested}; with {v} the "
-                     "atom-name validation after COBY still guards every build")
+    if coby_version_problem(v):
+        return Check("COBY", "unsupported", True, v, f"MDBuddy works with COBY {supported_coby()} only",
+                     f'pip install "COBY=={supported_coby()}"')
     return Check("COBY", "ok", True, v, "builds membrane, inserts protein, solvates")
 
 
@@ -170,14 +183,14 @@ MARTINIZE_TOOLS = ("martinize2", "vermouth", "dssp")
 
 
 def ready(checks: list[Check], needs_martinize: bool = True) -> bool:
-    return all(c.status != "missing" for c in checks
+    return all(c.status not in ("missing", "unsupported") for c in checks
                if c.required and (needs_martinize or c.name not in MARTINIZE_TOOLS))
 
 
 def report(checks: list[Check], as_json: bool = False) -> str:
     if as_json:
         return json.dumps({"ready": ready(checks), "checks": [asdict(c) for c in checks]}, indent=2)
-    symbol = {"ok": "OK  ", "missing": "MISS", "warn": "WARN"}
+    symbol = {"ok": "OK  ", "missing": "MISS", "unsupported": "FAIL", "warn": "WARN"}
     lines = ["MDBuddy environment check", ""]
     for c in checks:
         req = "required" if c.required else "optional"
@@ -186,5 +199,5 @@ def report(checks: list[Check], as_json: bool = False) -> str:
             lines.append(f"       -> {c.fix}")
     lines.append("")
     lines.append("Ready to build." if ready(checks) else
-                 "Not ready: install the missing required items above, then run `mdbuddy doctor` again.")
+                 "Not ready: install the required items marked MISS or FAIL above, then run `mdbuddy doctor` again.")
     return "\n".join(lines)

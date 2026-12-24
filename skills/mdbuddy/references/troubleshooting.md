@@ -3,6 +3,16 @@
 Exit codes: `1` = spec invalid or environment not ready, `2` = a stage failed (the
 message says which, and points to the log).
 
+## before the build starts
+- **"COBY x is installed, but MDBuddy works with COBY 1.0.15 only"**: COBY 1.0.16 renamed its lipid
+  parameter libraries. Install the version named in the message.
+- **"output directory ... contains ..., which the build needs as input"**: `output_dir` points at the
+  project folder (e.g. `.`). Give the build its own folder.
+- **"refusing to delete ..."** with `--force`: the folder was not made by MDBuddy, or you are inside it.
+- **"cannot resume from ..."**: a setting or input file of an earlier stage changed, or that stage never
+  finished. Resume from the stage the message names. Changing `seed` counts from `clean` when missing
+  atoms were rebuilt, otherwise from `membrane`.
+
 ## fetch
 - **HTTP 404 from OPM**: the entry is not in OPM (or uses a different PDB ID, e.g. a
   representative structure). Ask the user, or use `source: rcsb` and read the orientation section.
@@ -11,13 +21,18 @@ message says which, and points to the log).
 ## clean
 - **chains not found**: OPM files can re-letter chains. Look at `00_input/input.pdb`.
 - **gaps**: reported, not fixed. Model missing loops before MDBuddy if they matter.
+- **"modified residue(s) ... removed, which breaks the chain"**: martinize2 has no model for them. Use
+  the `protein.convert_residues` line from the message, or supply your own CG model.
+- **"Martini has no bead for ZN"** (or MG, ...): the pinned ion files do not define it. Leave the ion
+  out; the elastic network usually holds the site. Otherwise supply a CG model as `cg_proteins`.
 - **"no OPM bilayer REMARK"** with `orientation: opm`: the file is probably not oriented.
 
 ## clean (missing atoms)
 - **"residues with missing heavy atoms"**: crystal structures often lack side-chain atoms. martinize2
   cannot place a bead without atoms (it writes `nan`), so MDBuddy rebuilds them with PDBFixer and
   relaxes only the rebuilt atoms with OpenMM (`01_clean/repair_pdbfixer.py`). Install with
-  `pip install pdbfixer`. Missing *residues* (gaps) are never built.
+  `pip install pdbfixer`. This runs on one thread so that it is reproducible, which can take a
+  minute or more for large complexes. Missing *residues* (gaps) are never built.
 
 ## orient
 - **hydrophobic: "not a transmembrane protein"**: no hydrophobic belt was found. The protein may be
@@ -47,8 +62,8 @@ message says which, and points to the log).
 ## martinize
 - Read `02_cg/martinize2.log`.
 - **Unknown residue / no mapping**: ligands or modified residues kept with
-  `keep_hetatm` need martinize2 mappings. Usually drop them (default) or mutate
-  (`extra_args: ["-mutate", "A-MSE12:MET"]`).
+  `keep_hetatm` need martinize2 mappings. Usually drop ligands (default) and build modified residues
+  as their parent with `protein.convert_residues` (selenomethionine is converted automatically).
 - **Missing atoms / "more warnings than allowed"**: inspect which residues. Raising
   `coarse_grain.maxwarn` is acceptable for missing side-chain atoms that martinize2 repairs.
   Say so in the report.
@@ -119,3 +134,12 @@ message says which, and points to the log).
   `MDRUN_FLAGS="-nt 16" ./run.sh`, or `MDRUN_FLAGS="-pin off" ./run.sh`.
   Worth setting `MDRUN_FLAGS` anyway: on a small CG system more threads is often slower
   (18968 beads ran at 5446 ns/day on 16 threads and 4807 on 32).
+
+## running (run.sh)
+- **It stopped (time limit, crash, killed job)**: run the same command again. If the last lines show an
+  mdrun error rather than a time limit, read `<stage>.log` first.
+- **"already finished" but you want it again**: `FRESH=1 ./run.sh <stage>`. Do this after changing the
+  spec and rebuilding from `gromacs`, too: the `.mdp` files are new, the old results are not.
+- **A finished stage runs again after copying the folder**: `run.sh` compares file times. Copy with
+  `rsync -a`, `cp -a` or `scp -p`, which keep them.
+- **`submit_slurm.sh` is rejected**: set the partition, account and GPU request your cluster wants.

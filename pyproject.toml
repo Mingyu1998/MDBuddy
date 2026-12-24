@@ -1,20 +1,22 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "mdbuddy"
-version = "0.3.0"
+dynamic = ["version"]
 description = "Agentic, reproducible builder for Martini coarse-grained membrane-protein systems in GROMACS"
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 authors = [{ name = "Mingyu Qin" }]
 dependencies = ["pyyaml>=5.1"]
 
 [project.optional-dependencies]
-# everything a real build needs; matplotlib is imported by COBY 1.0.15 but not declared by it
-build = ["vermouth>=0.13", "COBY>=1.0.15", "matplotlib", "numpy", "scipy", "mdtraj", "pdbfixer"]
+# everything a real build needs; matplotlib is imported by COBY 1.0.15 but not declared by it.
+# COBY is pinned to the version data/lipids.json was made with: 1.0.16 renamed the parameter libraries.
+build = ["vermouth>=0.13", "COBY==1.0.15", "matplotlib", "numpy", "scipy", "mdtraj", "pdbfixer"]
 dev = ["pytest>=7", "numpy"]
 
 [project.scripts]
@@ -24,7 +26,10 @@ mdbuddy = "mdbuddy.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-mdbuddy = ["data/*.json"]
+mdbuddy = ["data/*.json", "skill/*.md", "skill/references/*.md"]
+
+[tool.setuptools.dynamic]
+version = { attr = "mdbuddy.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

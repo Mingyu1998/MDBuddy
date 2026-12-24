@@ -70,10 +70,11 @@ def test_full_build_with_stand_in_tools(tmp_path, opm_pdb, fake_tools):
 def test_resume_from_stage(tmp_path, opm_pdb, fake_tools):
     s = make_spec(tmp_path, opm_pdb)
     pipeline.build(s, log=lambda m: None)
-    s2 = make_spec(tmp_path, opm_pdb, position_restraints="none")
+    s2 = make_spec(tmp_path, opm_pdb)
+    s2.data["simulation"]["temperature"] = 323
     pipeline.build(s2, from_stage="gromacs", log=lambda m: None)
     eq = (s2.output_dir() / "gromacs" / "step6.2_equilibration.mdp").read_text()
-    assert "POSRES" not in eq
+    assert "323 323 323" in eq
 
 
 def test_refuses_to_overwrite(tmp_path, opm_pdb, fake_tools):

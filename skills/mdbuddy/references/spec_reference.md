@@ -2,7 +2,7 @@
 
 A spec is one YAML file. Anything left out takes the default shown. `mdbuddy validate
 spec.yaml` prints the fully resolved spec. The same content is saved as
-`spec.resolved.yaml` in the output folder.
+`spec.resolved.yaml` in the output folder (with file paths pointing to the copies in `inputs/`).
 
 ```yaml
 mdbuddy: 1                 # spec format version
@@ -15,7 +15,11 @@ protein:
   id: 1bl8                 # for opm / rcsb
   path: null               # for file (PDB format)
   chains: null             # [A, B] or null for all
-  keep_hetatm: []          # HETATM residue names to keep (martinize2 must know them!)
+  keep_hetatm: []          # HETATM residue names to keep. Ions with a Martini bead are placed by MDBuddy: NA, K
+                           #   (sodium bead), CA, CL, and BR, IOD in Martini 3. Other ions are refused. Anything
+                           #   else goes to martinize2, which must have a mapping for it
+  convert_residues: {}     # modified -> standard residue, e.g. {SEP: SER, TPO: THR}: extra atoms are removed.
+                           #   MSE -> MET is always done
   repair: auto             # rebuild missing heavy atoms with PDBFixer (+ local OpenMM relaxation) | off
   orientation: opm         # opm | as_is | manual | hydrophobic | self_assembly (default: opm for OPM, else as_is)
   membrane_center_z: 0.0   # as_is: Angstrom, membrane midplane in the input frame
@@ -122,6 +126,8 @@ simulation:
                            # Lower it when a cg_proteins topology uses stiff bonds instead of
                            # constraints (the build reports the safe maximum); every stage keeps
                            # its duration, so nsteps goes up.
+  pair_list: fixed         # fixed: rlist 1.35 nm, renewed every 20 steps | auto: GROMACS chooses. auto is ~20%
+                           # faster and fine from GROMACS 2024 on; before that it can buckle large membranes
   output_ps: 500           # production output interval (xtc, energies, log); a whole number of
                            # 100-step intervals (2 ps at the default 20 fs)
   coupling_groups: [Protein, MEMBRANE, SOLVENT]   # tc-grps; or [SOLU_MEMB, SOLVENT], [MEMBRANE, SOLVENT]
@@ -134,11 +140,12 @@ simulation:
 
 ```
 <name>/
-  spec.resolved.yaml       every setting, defaults filled in
+  spec.resolved.yaml       every setting, defaults filled in; `mdbuddy build` on it rebuilds in rebuild/
+  inputs/                  copies of every file the spec names (only if it names any)
   mdbuddy.lock.json        tool versions, input + parameter SHA-256s, every command run
   CITATIONS.md
   00_input/input.pdb       downloaded / copied structure
-  01_clean/                cleaned structure + clean_report.json (dropped atoms, gaps, rebuilt residues)
+  01_clean/                cleaned structure + clean_report.json (converted and removed residues, ligands, gaps)
   01_orient/               protein_oriented.pdb, orient_report.json, orientation_view.html
   02_cg/                   martinize2 inputs/outputs, martinize2_cmd.sh, martinize2.log; cg_protein_<i>.gro/pdb
   03_membrane/             coby_build.py (re-runnable), coby.log, system.gro/pdb, user_files/ (files named in coby:)
@@ -146,7 +153,7 @@ simulation:
   gromacs/                 the folder to copy to the cluster
     step5_input.gro/.pdb, topol.top, toppar/, index.ndx (System, Protein, MEMBRANE, SOLU_MEMB, SOLVENT, BB),
     step6.0 (-DFLEXIBLE) and step6.1 _minimization.mdp, step6.2-6.7_equilibration.mdp, step7_production.mdp,
-    run.sh, README.md
+    run.sh (restartable), submit_slurm.sh (SLURM template), README.md
 ```
 
 ## Pre-coarse-grained proteins and membrane-only systems

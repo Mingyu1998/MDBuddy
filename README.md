@@ -52,6 +52,7 @@ mdbuddy init kcsa --pdb-id 1bl8   # commented spec template
 mdbuddy validate kcsa.yaml        # every setting, defaults filled in
 mdbuddy build kcsa.yaml           # -> kcsa/gromacs/
 cd kcsa/gromacs && ./run.sh         # or ./run.sh step6.0 step6.7 for part of the ladder
+mdbuddy analyse kcsa              # afterwards: is it stable?
 ```
 
 ## Proteins without OPM data
@@ -67,6 +68,13 @@ mdbuddy orient guess design.pdb --html view.html
 ```
 
 Method, benchmark and limitations: [`skills/mdbuddy/references/orientation.md`](skills/mdbuddy/references/orientation.md).
+
+## Ions, ligands and modified residues
+
+Selenomethionine is built as methionine. Everything else that is not protein is removed and listed in the
+build log, so a missing cofactor is never a surprise. Bound ions can be kept (`protein.keep_hetatm: [K]`),
+and other modified residues can be built as a standard one (`protein.convert_residues: {SEP: SER}`).
+Ligands need your own Martini model.
 
 ## Pre-coarse-grained proteins, large patches, custom lipids
 
@@ -98,7 +106,7 @@ Examples: [`examples/protein_islands_m3.yaml`](examples/protein_islands_m3.yaml)
 |---|---|---|
 | Python ≥ 3.9, PyYAML | everything | |
 | vermouth (martinize2) | coarse-graining | `pip install vermouth` |
-| COBY (tested 1.0.15) | membrane, insertion, solvation | `pip install COBY` |
+| COBY 1.0.15 (this version only: 1.0.16 renamed its lipid libraries) | membrane, insertion, solvation | `pip install "COBY==1.0.15"` |
 | DSSP 2.2.1/3.0.0 **or** mdtraj | secondary structure | `pip install mdtraj` or `conda install -c salilab dssp` |
 | PDBFixer (OpenMM) | rebuilding missing side-chain atoms (most crystal structures) | `pip install pdbfixer` |
 | matplotlib | imported by COBY 1.0.15 but not installed with it | `pip install matplotlib` |
@@ -150,16 +158,24 @@ More examples: [`examples/`](examples).
 
 ```
 kcsa_popc_m3/
-  spec.resolved.yaml    mdbuddy.lock.json    CITATIONS.md
+  spec.resolved.yaml    mdbuddy.lock.json    CITATIONS.md    inputs/
   00_input/  01_clean/  02_cg/  03_membrane/
   gromacs/
     step5_input.gro  topol.top  toppar/  index.ndx
     step6.0_minimization.mdp (-DFLEXIBLE)  step6.1_minimization.mdp
     step6.2 … step6.7_equilibration.mdp  step7_production.mdp
-    run.sh  README.md
+    run.sh  submit_slurm.sh  README.md
 ```
 
 File names follow CHARMM-GUI conventions, so existing analysis scripts keep working.
+
+`run.sh` can be stopped at any time: run it again and it skips finished stages and continues the
+interrupted one from its checkpoint. `submit_slurm.sh` is a SLURM template that resubmits itself until
+everything has run.
+
+`mdbuddy analyse <build>` reads the trajectory and reports the box, area per lipid, bilayer thickness and
+the protein's tilt, depth and RMSD, with a warning when the membrane is still drifting, shrinking or the
+protein has moved.
 
 ## Reproducibility
 
@@ -167,7 +183,14 @@ File names follow CHARMM-GUI conventions, so existing analysis scripts keep work
   MikkelDA/COBY) and **verified by SHA-256** before use. A mismatch stops the build.
 - `mdbuddy.lock.json` records tool versions, the input structure checksum, every
   parameter file with its source and checksum, every command line, and output checksums.
-- Random seeds (COBY placement, initial velocities) come from the spec.
+- Random seeds (rebuilt atoms, COBY placement, initial velocities) come from the spec. Rebuilding on
+  the same machine with the same tool versions gives identical coordinates and topology. Another CPU
+  or OpenMM version can shift side-chain atoms that PDBFixer had to rebuild.
+- `spec.resolved.yaml` and `inputs/` (copies of every file the spec names) make the build folder
+  self-contained: move it anywhere and `mdbuddy build spec.resolved.yaml` rebuilds it in `rebuild/`.
+- `--from <stage>` is refused if a setting or input file used by an earlier stage has changed, so the
+  lock file always describes the system in the folder.
+- `--force` only deletes folders that MDBuddy made, and only after the new spec has passed its checks.
 - `03_membrane/coby_build.py` and `02_cg/martinize2_cmd.sh` let you re-run any step by hand.
 
 ## Development
@@ -178,11 +201,12 @@ pytest
 ```
 
 The tests use small stand-ins for martinize2, COBY and the force-field downloads, so
-they run anywhere without the real tools.
+they run anywhere without the real tools. CI also builds three examples with the real tools and runs
+minimisation and the first NPT stage in GROMACS.
 
 ## Status
 
-v0.3.0. Tested end-to-end with the real tools (martinize2 0.15.0, COBY 1.0.15, PDBFixer/OpenMM 8)
+v0.4.0. Tested end-to-end with the real tools (martinize2 0.15.0, COBY 1.0.15, PDBFixer/OpenMM 8)
 and, for everything below, with **GROMACS 2021.4**: `gmx grompp -maxwarn 0` plus minimisation and
 at least the first NPT stage, run and checked.
 
@@ -196,6 +220,9 @@ at least the first NPT stage, run and checked.
 | Membrane patch with a lipid domain | 50 nm POPC/POPE/CHOL with a DPPC/CHOL circle (hole + patch) | EM + 425 ps NPT; the domain boundary roughens to ~0.9 nm in 175 ps and then holds |
 | Asymmetric outer membrane | Re-LPS outer leaflet + POPE/POPG inner, custom lipid imported into COBY | EM + NPT |
 | …the same with an accelerated Re-LPS | a modified-LJ core force field via `forcefield_files.replace` | EM + NPT |
+
+v0.4.0 was also checked with GROMACS 2022.4 and 2026.3 (KcsA in every force field, KcsA with K⁺, BetP with
+45 selenomethionines, the 50 nm patch): `grompp` without warnings, and KcsA/POPC through equilibration.
 
 Please open an issue with the `mdbuddy.lock.json` of any build that fails.
 

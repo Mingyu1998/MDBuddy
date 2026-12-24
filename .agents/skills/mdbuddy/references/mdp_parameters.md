@@ -59,10 +59,38 @@ not generate velocities.
 | Parameter | MDBuddy | Lab | Why |
 |---|---|---|---|
 | cutoff-scheme | Verlet | Verlet | same |
-| nstlist | 20 | 20 | same; mdrun increases it automatically on GPUs |
+| nstlist | 20 (10 above a 20 fs time step) | 20 | same; with the fixed list mdrun does not change it |
 | ns-type / ns_type | (not written) | grid | **changed**: obsolete since the group scheme was removed (GROMACS 2020); grompp ignores it with a note |
 | pbc | xyz | xyz | same |
-| verlet-buffer-tolerance | 0.005 | 0.005 (EM, NVT), default (NPT) | same |
+| verlet-buffer-tolerance | -1 (MD), 0.005 (EM) | 0.005 (EM, NVT), default (NPT) | **changed** for MD: use `rlist` and `nstlist` as written, see below |
+| rlist | 1.35 (MD) | automatic | **changed**, see below |
+
+### Why the pair list is fixed
+
+GROMACS normally chooses the pair-list cut-off itself, from an energy-drift tolerance. For Martini that
+buffer is too short: pairs that come into range between two list updates are missed, the pressure is
+slightly wrong and anisotropic, and semi-isotropic coupling turns that into a slow box deformation. Kim,
+Fábián & Hummer (*J. Chem. Theory Comput.* 2023, 19, 8919, doi:10.1021/acs.jctc.3c00777) saw a 100 nm
+Martini POPC bilayer buckle within 350 ns with a 1.269 nm list renewed every 25 steps. They recommend
+`rlist` >= 1.35 nm with `nstlist = 20` for these cut-offs, which is what MDBuddy writes.
+
+What GROMACS chooses by itself for the KcsA/POPC example (20 fs, 310 K):
+
+| GROMACS | list | speed, automatic -> fixed (4 CPU cores) |
+|---|---|---|
+| 2022.4 | 1.256 nm, every 25 steps | 1710 -> 1411 ns/day |
+| 2026.3 | 1.366 nm, every 25 steps | 1620 -> 1294 ns/day |
+
+GROMACS 2024 added `verlet-buffer-pressure-tolerance`, which lengthens the automatic list. So with
+**GROMACS 2024 or later, `simulation.pair_list: auto` is a reasonable choice** and about 20% faster on
+CPUs. With an older version keep `fixed`, above all for large membranes. MDBuddy cannot set the new
+option itself, because older versions reject it.
+
+The paper also advises coupling the pressure only on list-update steps (`nstpcouple` a multiple of
+`nstlist`). MDBuddy does not write `nstpcouple`: since GROMACS 2025, Parrinello-Rahman with
+`tau-p = 12` must be applied at least every 3 steps, and grompp warns otherwise. GROMACS picks an interval
+its own version accepts, and the longer list is what prevents the missed pairs.
+
 
 ## Electrostatics and van der Waals
 
@@ -191,6 +219,6 @@ only renames a molecule the parameter files do not define into one they do, so e
 
 ## Spec keys that control the mdp files
 
-`simulation.temperature`, `pressure`, `production_ns`, `output_ps`, `coupling_groups`, `comm_groups`, `seed`,
+`simulation.temperature`, `pressure`, `production_ns`, `output_ps`, `timestep_fs`, `pair_list`, `coupling_groups`, `comm_groups`, `seed`,
 `coarse_grain.position_restraints` (none → no POSRES defines). Everything else is fixed by design, and changing it
 means editing `src/mdbuddy/mdp.py` and this document together.

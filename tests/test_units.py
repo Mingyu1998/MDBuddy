@@ -400,7 +400,7 @@ RUN_SH_STAGES = ["step6.0_minimization", "step6.1_minimization",
                  "step6.2_equilibration", "step6.7_equilibration", "step7_production"]
 
 
-def run_the_runner(tmp_path, *args):
+def run_the_runner(tmp_path, *args, env_extra=None):
     """Execute a generated run.sh against a gmx that only records its arguments.
 
     Returns (returncode, stages mdrun was asked for, [(stage, -c input)] grompp saw, stderr).
@@ -417,11 +417,19 @@ def run_the_runner(tmp_path, *args):
     bindir = tmp_path / "runbin"
     bindir.mkdir(exist_ok=True)
     stub = bindir / "gmx"
-    stub.write_text('#!/bin/bash\necho "$@" >> "$RUNLOG"\n')
+    # like mdrun: a .gro after the last step, only a checkpoint if $STOP_IN names the stage
+    stub.write_text("""#!/bin/bash
+echo "$@" >> "$RUNLOG"
+if [ "$1" = grompp ]; then for a in "$@"; do case $a in *.tpr) echo tpr > "$a";; esac; done; fi
+if [ "$1" = mdrun ]; then
+    if [ "$3" = "${STOP_IN:-}" ]; then echo cpt > "$3.cpt"; else echo gro > "$3.gro"; fi
+fi
+""")
+    (d / "step5_input.gro").exists() or (d / "step5_input.gro").write_text("start")
     stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
     log = d / "calls.txt"
     log.unlink(missing_ok=True)
-    env = {**os.environ, "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}", "RUNLOG": str(log)}
+    env = {**os.environ, "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}", "RUNLOG": str(log), **(env_extra or {})}
     proc = subprocess.run(["bash", str(d / "run.sh"), *args], cwd=d, env=env,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     mdruns, grompps = [], []
@@ -434,6 +442,9 @@ def run_the_runner(tmp_path, *args):
     return proc.returncode, mdruns, grompps, proc.stderr
 
 
+FRESH = {"FRESH": "1"}
+
+
 def test_run_sh_stage_range(tmp_path):
     # no arguments: every stage, each starting from the previous one's output
     rc, ran, grompps, _ = run_the_runner(tmp_path)
@@ -441,21 +452,79 @@ def test_run_sh_stage_range(tmp_path):
     assert [c for _, c in grompps] == ["step5_input.gro"] + [f"{s}.gro" for s in RUN_SH_STAGES[:-1]]
 
     # one argument: from that stage to the end, continuing from the stage before it
-    rc, ran, grompps, _ = run_the_runner(tmp_path, "step6.2")
+    rc, ran, grompps, _ = run_the_runner(tmp_path, "step6.2", env_extra=FRESH)
     assert rc == 0 and ran == RUN_SH_STAGES[2:]
     assert grompps[0] == ("step6.2_equilibration", "step6.1_minimization.gro")
 
     # two arguments: inclusive range, so production is left out
-    rc, ran, _, _ = run_the_runner(tmp_path, "step6.0", "step6.7")
+    rc, ran, _, _ = run_the_runner(tmp_path, "step6.0", "step6.7", env_extra=FRESH)
     assert rc == 0 and ran == RUN_SH_STAGES[:-1]
 
     # empty start means "up to"
-    rc, ran, _, _ = run_the_runner(tmp_path, "", "step6.1")
+    rc, ran, _, _ = run_the_runner(tmp_path, "", "step6.1", env_extra=FRESH)
     assert rc == 0 and ran == RUN_SH_STAGES[:2]
 
     # a single stage
-    rc, ran, _, _ = run_the_runner(tmp_path, "step7", "step7")
+    rc, ran, _, _ = run_the_runner(tmp_path, "step7", "step7", env_extra=FRESH)
     assert rc == 0 and ran == ["step7_production"]
+
+
+def test_run_sh_continues_where_it_stopped(tmp_path):
+    import os
+
+    rc, ran, _, _ = run_the_runner(tmp_path, env_extra={"STOP_IN": "step6.7_equilibration"})
+    assert rc == 3 and ran == RUN_SH_STAGES[:4]  # says "not finished", and does not start production
+    d = tmp_path / "gmx_dir"
+
+    # the same command again: finished stages skipped, the interrupted one resumed without grompp
+    rc, ran, grompps, _ = run_the_runner(tmp_path)
+    assert rc == 0 and ran == RUN_SH_STAGES[3:]
+    assert [s for s, _ in grompps] == ["step7_production"]
+    rc, ran, grompps, _ = run_the_runner(tmp_path)
+    assert rc == 0 and ran == [] and grompps == []
+
+    # an earlier stage that was run again makes the later ones out of date, checkpoints included
+    (d / "step7_production.cpt").write_text("old")
+    t = os.path.getmtime(d / "step7_production.gro") + 10
+    os.utime(d / "step6.7_equilibration.gro", (t, t))
+    rc, ran, grompps, _ = run_the_runner(tmp_path)
+    assert ran == ["step7_production"] and [s for s, _ in grompps] == ["step7_production"]
+
+
+def test_run_sh_time_limit(tmp_path):
+    rc, ran, _, _ = run_the_runner(tmp_path, env_extra={"MAXH": "0.01"})
+    assert rc == 3 and ran == []  # no time for another stage
+    rc, ran, _, _ = run_the_runner(tmp_path, "", "step6.0", env_extra={"MAXH": "2"})
+    assert rc == 0 and "-maxh 2.0000" in (tmp_path / "gmx_dir" / "calls.txt").read_text()
+
+
+@pytest.mark.parametrize("status, resubmits", [(3, True), (0, False), (1, False)])
+def test_slurm_script_resubmits_only_after_the_time_limit(tmp_path, status, resubmits):
+    import os
+    import subprocess
+
+    (tmp_path / "submit_slurm.sh").write_text(assemble.SLURM_SH.format(name="toy"))
+    (tmp_path / "run.sh").write_text(f'#!/bin/bash\necho "$MAXH $@" > ran\nexit {status}\n')
+    (tmp_path / "sbatch").write_text('#!/bin/bash\necho "fresh=${FRESH:-no} $@" > resubmitted\n')
+    for f in ("run.sh", "sbatch"):
+        (tmp_path / f).chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "SLURM_SUBMIT_DIR": str(tmp_path),
+           "SLURM_CPUS_PER_TASK": "8", "FRESH": "1"}
+    proc = subprocess.run(["bash", "submit_slurm.sh", "step6.0", "step6.7"], cwd=tmp_path, env=env)
+    assert (tmp_path / "ran").read_text() == "23.5 step6.0 step6.7\n"
+    assert (tmp_path / "resubmitted").exists() == resubmits
+    if resubmits:
+        assert (tmp_path / "resubmitted").read_text() == "fresh=no submit_slurm.sh step6.0 step6.7\n"
+    else:
+        assert proc.returncode == status
+
+
+def test_grompp_messages_show_the_reason():
+    from mdbuddy.pipeline import grompp_messages
+    log = ("NOTE 1 [file a.mdp]:\n  fine\n\nWARNING 1 [file a.mdp]:\n  tau-p (12)\n  should be larger\n\nmore\n\n"
+           "Fatal error:\nToo many warnings (1).\nIf you are sure\n\nFor more information\n")
+    assert grompp_messages(log) == "WARNING 1 [file a.mdp]:\n  tau-p (12)\n  should be larger"
+    assert "No such moleculetype" in grompp_messages("Fatal error:\nNo such moleculetype X\n\nFor more\n")
 
 
 def test_run_sh_rejects_bad_stage_range(tmp_path):
