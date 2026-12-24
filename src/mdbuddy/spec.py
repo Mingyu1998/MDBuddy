@@ -33,6 +33,9 @@ PROTEIN_MODELS = ("elastic", "go", "none")
 SOURCES = ("opm", "rcsb", "file", "none")
 ORIENTATIONS = ("opm", "as_is", "manual", "hydrophobic", "self_assembly")
 TOPOLOGY_RULES = ("positive_inside", "as_found", "flip")
+STANDARD_RESIDUES = ("ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY", "HIS", "ILE", "LEU", "LYS", "MET", "PHE",
+                     "PRO", "SER", "THR", "TRP", "TYR", "VAL")
+PAIR_LISTS = ("fixed", "auto")
 POSRES = ("none", "backbone", "all")
 TC_GROUP_CHOICES = (["Protein", "MEMBRANE", "SOLVENT"], ["SOLU_MEMB", "SOLVENT"], ["MEMBRANE", "SOLVENT"], ["System"])
 CG_PROTEIN_KEYS = {"structure", "topology", "itps", "moleculetypes", "placement", "cx", "cy", "cz", "rx", "ry", "rz",
@@ -40,7 +43,7 @@ CG_PROTEIN_KEYS = {"structure", "topology", "itps", "moleculetypes", "placement"
 # COBY arguments MDBuddy generates itself; coby.kwargs may not override them
 COBY_RESERVED = {"box", "box_type", "protein", "membrane", "solvation", "itp_input", "out_sys", "out_top", "out_log",
                  "sn", "randseed", "params"}
-NON_RECURSIVE = ("lipids", "lipid_apl", "kwargs", "replace")
+NON_RECURSIVE = ("convert_residues", "lipids", "lipid_apl", "kwargs", "replace")
 COMM_GROUP_CHOICES = (["SOLU_MEMB", "SOLVENT"], ["System"])
 
 DEFAULTS: dict[str, Any] = {
@@ -54,6 +57,7 @@ DEFAULTS: dict[str, Any] = {
         "path": None,
         "chains": None,
         "keep_hetatm": [],
+        "convert_residues": {},  # modified -> standard residue, e.g. {SEP: SER}; MSE -> MET always
         "repair": "auto",  # rebuild missing heavy atoms with PDBFixer: auto | off
         "orientation": None,  # filled from source: opm -> "opm", else "as_is"
         "membrane_center_z": 0.0,  # Angstrom, in the input frame (orientation: as_is)
@@ -135,6 +139,9 @@ DEFAULTS: dict[str, Any] = {
         # topology has bonds too stiff for 20 fs (cg_proteins reports the safe maximum);
         # the equilibration ramp is capped at this value too, keeping each stage's duration.
         "timestep_fs": 20.0,
+        # fixed: rlist 1.35 nm, renewed every 20 steps (0.4 ps). auto: GROMACS chooses, which before
+        # GROMACS 2024 can buckle large membranes (see mdp_parameters.md).
+        "pair_list": "fixed",
         "output_ps": 500.0,
         "coupling_groups": ["Protein", "MEMBRANE", "SOLVENT"],
         "comm_groups": ["SOLU_MEMB", "SOLVENT"],
@@ -325,6 +332,13 @@ def _validate(d: dict, problems: list[str]) -> None:
         if clash:
             problems.append(f"coby.kwargs may not set {clash}: MDBuddy generates them (use membrane.*, "
                             "coby.membranes, coby.*_args or the spec instead)")
+    keep = p["keep_hetatm"]
+    if not isinstance(keep, list) or not all(isinstance(k, str) for k in keep):
+        problems.append("protein.keep_hetatm must be a list of residue names, e.g. [K]")
+    conv = p["convert_residues"]
+    if not isinstance(conv, dict) or not all(isinstance(k, str) and str(v).upper() in STANDARD_RESIDUES
+                                             for k, v in conv.items()):
+        problems.append("protein.convert_residues must map residue names to standard residues, e.g. {SEP: SER}")
     if p["repair"] not in ("auto", "off"):
         problems.append("protein.repair must be 'auto' (rebuild missing heavy atoms with PDBFixer) or 'off'")
     if p["orientation"] not in ORIENTATIONS:
@@ -410,6 +424,8 @@ def _validate(d: dict, problems: list[str]) -> None:
     if sim["comm_groups"] not in COMM_GROUP_CHOICES:
         problems.append("simulation.comm_groups must be one of "
                         + ", ".join("[" + ", ".join(g) + "]" for g in COMM_GROUP_CHOICES))
+    if sim["pair_list"] not in PAIR_LISTS:
+        problems.append(f"simulation.pair_list must be one of {PAIR_LISTS}")
     ts = sim["timestep_fs"]
     if not isinstance(ts, (int, float)) or not 1.0 <= ts <= 40.0:
         problems.append("simulation.timestep_fs must be between 1 and 40 fs (Martini standard: 20)")

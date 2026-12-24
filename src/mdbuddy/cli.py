@@ -155,8 +155,10 @@ def cmd_lipids(args) -> int:
 
 
 def _protein_atoms(path: str):
+    from .prepare import CONVERT_ALWAYS, convert
     from .structure import DUMMY_RESNAMES, WATER_RESNAMES, read_pdb
-    atoms, _ = read_pdb(path)
+    atoms = [convert(a, CONVERT_ALWAYS[a.resname]) if a.resname in CONVERT_ALWAYS else a for a in read_pdb(path)[0]]
+    atoms = [a for a in atoms if a]
     return [a for a in atoms if a.record == "ATOM" and not a.is_hydrogen
             and a.resname not in DUMMY_RESNAMES | WATER_RESNAMES]
 

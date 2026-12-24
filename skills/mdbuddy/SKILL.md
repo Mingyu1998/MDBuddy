@@ -72,6 +72,8 @@ compact table, and ask them to confirm or change it. Do not ask one question at 
 | Box | auto: protein + 3 nm lipid per side, 2.5 nm water above/below | Several proteins or no protein: give `[x, y, z]` (or `from_structure`) |
 | Production | 1000 ns, 20 fs | |
 
+For large membranes (tens of nm), keep `simulation.pair_list: fixed` unless the run uses GROMACS 2024 or
+later; `auto` is about 20% faster there. The reason is in `references/mdp_parameters.md`.
 If the user asks about simulation parameters, `references/mdp_parameters.md` explains every mdp line
 and how it differs from the lab's reference files. Read `references/decisions.md` for the science behind each choice (elastic
 parameters, Go vs elastic, Martini 2 vs 3, lipid names per force field, leaflet
@@ -112,8 +114,16 @@ mdbuddy build <name>.yaml
 
 The build prints a summary after each stage. Act on it:
 
-- **clean**: report chains, dropped ligands/waters, residues whose missing heavy atoms were
-  rebuilt with PDBFixer (named in the log), and **gaps** (missing loops).
+- **clean**: report chains, residues whose missing heavy atoms were rebuilt with PDBFixer (named in
+  the log), and **gaps** (missing loops). Also relay what was changed or removed:
+  - `converted n x MSE -> MET`: automatic, no decision needed.
+  - `removed hetero groups`: ligands, ions, lipids, detergents. Ask if one matters for the question
+    (a pore ion, a bound cofactor). Ions can be kept with `protein.keep_hetatm`; say that K+ uses the
+    sodium bead and that kept ions are only held during equilibration. Other ligands need a CG model
+    from the user.
+  - `WARNING ... modified residue(s) ... removed, which breaks the chain`: do not leave this. Ask
+    whether to build it as the suggested standard residue (`protein.convert_residues`), and say what is
+    lost: a phosphoserine loses its -2 charge.
   Gaps are not filled. A gap inside the membrane is a problem, and a short gap in a
   solvent-exposed loop is usually acceptable with an elastic network. Tell the user
   which it is, and suggest modelling the loop first (MODELLER, AlphaFold) if it matters.

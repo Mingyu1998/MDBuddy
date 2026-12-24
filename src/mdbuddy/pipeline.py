@@ -166,6 +166,7 @@ def build(spec, from_stage: str = "fetch", until_stage: str = "check", grompp_ch
             d = out / DIRS["clean"]
             d.mkdir(parents=True, exist_ok=True)
             report = prepare.prepare(spec, out / DIRS["fetch"] / "input.pdb", d / "protein_clean.pdb")
+            log_removed(report, spec, log)
             incomplete = report["incomplete_residues"]
             if incomplete:
                 summary = ", ".join(f"{r['chain']}:{r['resname']}{r['resid']}" for r in incomplete[:12])
@@ -198,6 +199,8 @@ def build(spec, from_stage: str = "fetch", until_stage: str = "check", grompp_ch
             log(f"    chains {report['chains']}, {report['output_atoms']} atoms, "
                 f"{len(report['gaps'])} gap(s)")
             for gap in report["gaps"]:
+                if gap.get("removed_modified_residues"):
+                    continue  # already reported with the residue that caused it
                 log(f"    WARNING gap in chain {gap['chain']} between residues {gap['after_resid']} and "
                     f"{gap['before_resid']} (CA-CA {gap['ca_distance']} A)")
             if spec.protein["orientation"] == "opm" and report["opm_half_thickness_A"] is None:
@@ -235,6 +238,10 @@ def build(spec, from_stage: str = "fetch", until_stage: str = "check", grompp_ch
                 entry["notes"].append({"dssp": res["dssp"], "warnings": res["warnings"]})
                 outputs += res["outputs"]
                 log(f"    molecules {res['molecules']}")
+                if res["ions"]:
+                    log("    NOTE kept ions are held in place only while the restraints are on; they are free in "
+                        "production" if spec.cg["position_restraints"] != "none" else
+                        "    NOTE kept ions are not restrained (coarse_grain.position_restraints: none)")
                 for w in res["warnings"][:10]:
                     log(f"    {w.strip()}")
             state["cg_molecules"], state["cg_itps"], state["cg_entries"] = [], [], []
@@ -320,6 +327,37 @@ def build(spec, from_stage: str = "fetch", until_stage: str = "check", grompp_ch
         _save_state(out, state)
 
     return {"output_dir": out, "lock": lock_path, "state": state}
+
+
+def log_removed(report: dict, spec, log: Callable[[str], None]) -> None:
+    """Say what cleaning converted, removed and kept: nothing may disappear silently."""
+    from . import ions
+    for what, n in report["converted_residues"].items():
+        log(f"    converted {n} x {what}")
+    groups = report["removed_hetero_groups"]
+    if groups:
+        log("    removed hetero groups: " + ", ".join(
+            f"{g['count']} x {g['resname']} (chain {', '.join(c or '-' for c in g['chains'])})" for g in groups))
+        keepable = [g["resname"] for g in groups if g["resname"].upper() in ions.models(spec.cg["forcefield"])]
+        if keepable:
+            log(f"    NOTE bound ions can be kept with protein.keep_hetatm: [{', '.join(keepable)}]")
+    modified: dict[str, list[dict]] = {}
+    for m in report["removed_modified_residues"]:
+        modified.setdefault(m["resname"], []).append(m)
+    for resname, ms in modified.items():
+        where = ", ".join(f"{m['chain']}:{m['resid']}" for m in ms[:8]) + (" ..." if len(ms) > 8 else "")
+        parent = ms[0]["parent"] or "<standard residue>"
+        log(f"    WARNING {len(ms)} modified residue(s) {resname} removed, which breaks the chain ({where}). To build "
+            f"them as a standard residue: protein.convert_residues: {{{resname}: {parent}}}")
+    if report["kept_hetatm"]:
+        log(f"    kept hetero groups: {', '.join(report['kept_hetatm'])}")
+        if "K" in report["kept_hetatm"]:
+            log("    NOTE Martini has no potassium bead: K+ is modelled with the sodium bead")
+        others = [r for r in report["kept_hetatm"] if r.upper() not in ions.models(spec.cg["forcefield"])]
+        if others:
+            log(f"    NOTE {', '.join(others)} is passed to martinize2, which stops unless it has a mapping for it")
+    if report["keep_hetatm_not_found"]:
+        log(f"    WARNING protein.keep_hetatm: {', '.join(report['keep_hetatm_not_found'])} not found in the structure")
 
 
 def place_protein(spec, clean_pdb: Path, work: Path, log: Callable[[str], None]) -> dict:

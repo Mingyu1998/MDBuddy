@@ -14,7 +14,7 @@ The same tools are available over MCP: `mdbuddy mcp` (setup: `docs/agents.md`).
 ## If you are developing MDBuddy
 
 - `src/mdbuddy/`: the pipeline. Stages in `pipeline.py` (`STAGES`), one module per stage:
-  `fetch`, `prepare` (clean + PDBFixer repair), `orient` (OPM/manual/hydrophobic/self-assembly start),
+  `fetch`, `prepare` (clean + PDBFixer repair; `ions` places kept ions), `orient` (OPM/manual/hydrophobic/self-assembly start),
   `forcefields`, `martinize` (+ `cgprotein` for pre-coarse-grained `cg_proteins`), `membrane` (COBY,
   incl. the `coby:` passthrough; also the self-assembly soup), `assemble` (GROMACS folder,
   validation), `mdp`. `workspace` guards the build folder (what `--force` may delete, what `--from`

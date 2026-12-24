@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import os
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
-from . import topology
+from . import ions, topology
+from .structure import read_pdb, write_pdb
 from .tools import find_program, resolve_dssp
 
 
@@ -67,11 +69,18 @@ def build_command(spec, in_pdb: str, chains: list[str], dssp: list[str]) -> list
 def run(spec, lock, entry, clean_pdb: Path, chains: list[str], work: Path, toppar: Path) -> dict:
     work.mkdir(parents=True, exist_ok=True)
     local_in = work / "protein_clean.pdb"
-    shutil.copyfile(clean_pdb, local_in)
+    atoms, header = read_pdb(clean_pdb)
+    rest, bound_ions = ions.split(atoms, spec.cg["forcefield"])
+    if bound_ions:  # martinize2 has no ions; they are added to its output below
+        write_pdb(local_in, rest, header=header)
+    else:
+        shutil.copyfile(clean_pdb, local_in)
     dssp = resolve_dssp(spec.cg["dssp"])
     cmd = build_command(spec, local_in.name, chains, dssp)
     (work / "martinize2_cmd.sh").write_text("#!/bin/bash\n# Re-run exactly what MDBuddy ran\n"
-                                            + "PYTHONHASHSEED=0 " + " ".join(_q(c) for c in cmd) + "\n")
+                                            + "PYTHONHASHSEED=0 " + " ".join(_q(c) for c in cmd) + "\n"
+                                            + (f"# MDBuddy then added the kept ions ({ions.ITP}) to cg.pdb\n"
+                                               if bound_ions else ""))
     # vermouth writes the citations in the itp header in set order; a fixed hash seed keeps the
     # file, and so its checksum, the same in every build
     lock.run(entry, cmd, cwd=work, log_name="martinize2.log", env={**os.environ, "PYTHONHASHSEED": "0"})
@@ -96,6 +105,14 @@ def run(spec, lock, entry, clean_pdb: Path, chains: list[str], work: Path, toppa
             raise MartinizeError(f"martinize2 topology includes {itp} but the file is missing")
         shutil.copyfile(src, toppar / src.name)
         copied.append(toppar / src.name)
+    if bound_ions:
+        beads = [l for l in cg_pdb.read_text().splitlines() if l.startswith(("ATOM", "HETATM", "TER", "CRYST1"))]
+        beads += [replace(a, record="ATOM", name=a.resname.upper()).to_pdb_line(serial=len(beads) + i)
+                  for i, a in enumerate(bound_ions, start=1)]
+        cg_pdb.write_text("\n".join(beads + ["END"]) + "\n")
+        (toppar / ions.ITP).write_text(ions.itp(bound_ions, spec.cg["forcefield"]))
+        copied.append(toppar / ions.ITP)
+        molecules = molecules + ions.molecules(bound_ions)
     go_files = []
     if spec.cg["model"] == "go":
         for name in ("go_atomtypes.itp", "go_nbparams.itp"):
@@ -114,6 +131,7 @@ def run(spec, lock, entry, clean_pdb: Path, chains: list[str], work: Path, toppa
         "outputs": [cg_pdb, cg_top, *copied, *go_files],
         "warnings": warnings,
         "dssp": dssp,
+        "ions": ions.molecules(bound_ions),
     }
 
 

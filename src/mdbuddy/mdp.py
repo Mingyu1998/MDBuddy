@@ -112,6 +112,16 @@ def production_output_steps(output_ps: float, dt: float = PROD_DT) -> int:
     return steps
 
 
+RLIST = 1.35  # nm
+LIST_LIFETIME = 0.4  # ps: 20 steps of 20 fs
+
+
+def pair_list_steps(dt: float) -> int:
+    """Steps between pair-list updates: 20, or 10 above 20 fs so that a list is never older than
+    LIST_LIFETIME, the age its 0.25 nm buffer is meant for."""
+    return 20 if 20 * dt <= LIST_LIFETIME + 1e-9 else 10
+
+
 Row = tuple  # (key, value) or (key, value, comment)
 
 
@@ -202,12 +212,17 @@ def render(stage: Stage, spec, posres_enabled: bool, flexible_available: bool = 
                ("nstxout-compressed", 5000), ("compressed-x-precision", 100, "0.01 nm, enough for CG")]
     lines += _block("Output", out)
 
-    lines += _block("Neighbour searching", [
-        ("cutoff-scheme", "Verlet"),
-        ("nstlist", 20, "mdrun may increase this for performance"),
-        ("pbc", "xyz"),
-        ("verlet-buffer-tolerance", 0.005, "kJ/mol/ps per atom; GROMACS default"),
-    ])
+    fixed_list = not is_em and sim["pair_list"] == "fixed"
+    nstlist = pair_list_steps(stage.dt) if fixed_list else 20
+    search: list[Row] = [("cutoff-scheme", "Verlet"),
+                         ("nstlist", nstlist, "" if fixed_list else "mdrun may increase this for performance"),
+                         ("pbc", "xyz")]
+    if fixed_list:
+        search += [("verlet-buffer-tolerance", -1, "use rlist and nstlist as given (Kim et al. 2023)"),
+                   ("rlist", RLIST, "nm; the automatic buffer can buckle large membranes")]
+    else:
+        search += [("verlet-buffer-tolerance", 0.005, "kJ/mol/ps per atom; GROMACS default")]
+    lines += _block("Neighbour searching", search)
     lines += _block("Electrostatics and van der Waals (Martini)", [
         ("coulombtype", "reaction-field"),
         ("rcoulomb", 1.1, "nm"),

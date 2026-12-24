@@ -35,6 +35,7 @@ FIRST_STAGE = {
     "seed": "clean",  # PDBFixer; only from the membrane stage on if nothing was rebuilt
     "protein.source": "fetch", "protein.id": "fetch", "protein.path": "fetch",
     "protein.chains": "clean", "protein.keep_hetatm": "clean", "protein.repair": "clean",
+    "protein.convert_residues": "clean",
     "protein.orientation": "orient", "protein.membrane_center_z": "orient", "protein.manual": "orient",
     "protein.topology": "orient", "protein.pore_correction": "orient",
     "self_assembly.align": "orient",

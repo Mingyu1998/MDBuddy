@@ -68,6 +68,13 @@ mdbuddy orient guess design.pdb --html view.html
 
 Method, benchmark and limitations: [`skills/mdbuddy/references/orientation.md`](skills/mdbuddy/references/orientation.md).
 
+## Ions, ligands and modified residues
+
+Selenomethionine is built as methionine. Everything else that is not protein is removed and listed in the
+build log, so a missing cofactor is never a surprise. Bound ions can be kept (`protein.keep_hetatm: [K]`),
+and other modified residues can be built as a standard one (`protein.convert_residues: {SEP: SER}`).
+Ligands need your own Martini model.
+
 ## Pre-coarse-grained proteins, large patches, custom lipids
 
 For protein islands or clusters that are already Martini models (e.g. taken from an earlier

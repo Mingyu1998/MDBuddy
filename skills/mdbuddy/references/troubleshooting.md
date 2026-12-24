@@ -21,6 +21,10 @@ message says which, and points to the log).
 ## clean
 - **chains not found**: OPM files can re-letter chains. Look at `00_input/input.pdb`.
 - **gaps**: reported, not fixed. Model missing loops before MDBuddy if they matter.
+- **"modified residue(s) ... removed, which breaks the chain"**: martinize2 has no model for them. Use
+  the `protein.convert_residues` line from the message, or supply your own CG model.
+- **"Martini has no bead for ZN"** (or MG, ...): the pinned ion files do not define it. Leave the ion
+  out; the elastic network usually holds the site. Otherwise supply a CG model as `cg_proteins`.
 - **"no OPM bilayer REMARK"** with `orientation: opm`: the file is probably not oriented.
 
 ## clean (missing atoms)
@@ -58,8 +62,8 @@ message says which, and points to the log).
 ## martinize
 - Read `02_cg/martinize2.log`.
 - **Unknown residue / no mapping**: ligands or modified residues kept with
-  `keep_hetatm` need martinize2 mappings. Usually drop them (default) or mutate
-  (`extra_args: ["-mutate", "A-MSE12:MET"]`).
+  `keep_hetatm` need martinize2 mappings. Usually drop ligands (default) and build modified residues
+  as their parent with `protein.convert_residues` (selenomethionine is converted automatically).
 - **Missing atoms / "more warnings than allowed"**: inspect which residues. Raising
   `coarse_grain.maxwarn` is acceptable for missing side-chain atoms that martinize2 repairs.
   Say so in the report.
