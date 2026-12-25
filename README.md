@@ -278,7 +278,22 @@ must agree on the energy.
 
 ## Status
 
-v0.7.0. The Martini builder is tested end-to-end with the real tools (martinize2 0.15.0, COBY 1.0.15, PDBFixer/OpenMM 8)
+v0.7.0.
+
+**All-atom builder** (new): every system below was built and checked, and the start structure gave the same energy
+in GROMACS 2026.3, AMBER 26 (sander) and OpenMM 8.6, term by term.
+
+| System | Built from | Run |
+|---|---|---|
+| T4 lysozyme + benzene | PDB 181L, ff19SB/OPC, GAFF2 ligand from SMILES | the whole ladder in GROMACS, AMBER and OpenMM |
+| Lysozyme, phosphoserine | 1AKI, S24SEP and G49F, capped ends, 4 fs steps | the whole ladder in GROMACS, AMBER and OpenMM |
+| Lysozyme, CHARMM36m | 1AKI at pH 4 (Glu35 and Asp52 protonated), two mutations, octahedral box | the whole ladder in GROMACS; AMBER through equilibration |
+| B-DNA dodecamer | 1BNA, OL21/OPC3 | built and checked |
+| Estrogen receptor + 4-hydroxytamoxifen | 3ERT, ligand charge +1 from SMILES, 12 rebuilt side chains | built and checked |
+| EGFR kinase | 1M17, T766M, loops capped | built and checked |
+| KcsA in POPC/CHL1 + POPE/POPG | OPM 1BL8, hydrophobic placement, Lipid21, 165 lipids, 49034 atoms | the whole ladder in GROMACS and OpenMM; AMBER through equilibration |
+
+The Martini builder is tested end-to-end with the real tools (martinize2 0.15.0, COBY 1.0.15, PDBFixer/OpenMM 8)
 and, for everything below, with **GROMACS 2021.4**: `gmx grompp -maxwarn 0` plus minimisation and
 at least the first NPT stage, run and checked.
 
@@ -292,6 +307,10 @@ at least the first NPT stage, run and checked.
 | Membrane patch with a lipid domain | 50 nm POPC/POPE/CHOL with a DPPC/CHOL circle (hole + patch) | EM + 425 ps NPT; the domain boundary roughens to ~0.9 nm in 175 ps and then holds |
 | Asymmetric outer membrane | Re-LPS outer leaflet + POPE/POPG inner, custom lipid imported into COBY | EM + NPT |
 | …the same with an accelerated Re-LPS | a modified-LJ core force field via `forcefield_files.replace` | EM + NPT |
+
+For the all-atom builder the energy comparison is the test that matters: it has caught every mistake so far, including
+a correction map lost in translation, water fused by a plain cut-off, lipids displaced by half a box, and Lipid21's 1-4
+scaling dropped by GROMACS. A build stops when the engines disagree.
 
 v0.4.0 was also checked with GROMACS 2022.4 and 2026.3 (KcsA in every force field, KcsA with K⁺, BetP with
 45 selenomethionines, the 50 nm patch): `grompp` without warnings, and KcsA/POPC through equilibration.

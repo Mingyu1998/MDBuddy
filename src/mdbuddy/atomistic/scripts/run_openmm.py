@@ -109,7 +109,8 @@ for s in cfg["stages"]:
     state = sim.context.getState(getPositions=True, getVelocities=True)
     with open(final, "w") as fh:
         fh.write(mm.XmlSerializer.serialize(state))
-    with open(f"{name}.pdb", "w") as fh:
+    with open(f"{name}.pdb", "w") as fh:  # the box changes under the barostat, so write the current one
+        topology.setPeriodicBoxVectors(state.getPeriodicBoxVectors())
         app.PDBFile.writeFile(topology, state.getPositions(), fh)
     previous = final
 print("done", flush=True)
