@@ -55,7 +55,7 @@ cyclohexane. So every ligand needs a SMILES and a charge.
 | `structure.gaps` | Meaning | When |
 |---|---|---|
 | `cap` | neutral ACE/NME caps on both sides | the usual choice when the loop is far from what is studied |
-| `build` | model the loop | short loops only (up to `max_loop` residues). Say that it is a guess |
+| `build` | model the loop | short loops only (up to `max_loop` residues). Say that it is a guess. The geometry is checked and often refused for loops over about 5 residues; then model it elsewhere |
 | `charged` | charged ends | rarely right: puts two charges where there are none |
 
 ## Step 3: Write the spec and build

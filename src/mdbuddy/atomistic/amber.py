@@ -32,6 +32,12 @@ def script(name: str, work: Path) -> str:
     return name
 
 
+def run_error(log: Path) -> str:
+    """The message a script of ours printed before it stopped."""
+    found = re.findall(r"^[A-Z]+ ERROR: ((?:.*)(?:\n(?!\$|Traceback).*)*)", log.read_text(), re.M)
+    return found[-1].strip() if found else ""
+
+
 def run_script(name: str, config: dict, work: Path, modules: tuple, lock, entry) -> None:
     script(name, work)
     cfg = Path(name).stem + ".json"
@@ -40,8 +46,7 @@ def run_script(name: str, config: dict, work: Path, modules: tuple, lock, entry)
     try:
         lock.run(entry, [tools.python_with(*modules), name, cfg], cwd=work, log_name=log, env=tools.environment())
     except CommandError as exc:
-        found = re.findall(r"^[A-Z]+ ERROR: (.*(?:\n(?!\$).*)*)", (work / log).read_text(), re.M)
-        raise AmberError(found[-1].strip() if found else str(exc)) from exc
+        raise AmberError(run_error(work / log) or str(exc)) from exc
 
 
 def tleap(lines: list[str], name: str, work: Path, lock, entry) -> str:

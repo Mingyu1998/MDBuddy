@@ -8,6 +8,7 @@
 | "the SMILES has charge ..., but the spec says ..." | One of them is wrong. Ask which protonation state is meant |
 | "the structure has N heavy atoms, the SMILES M" | Atoms are missing in the structure, or it is another molecule |
 | "the stereochemistry in the structure differs from the SMILES" | Take the isomeric SMILES of this very ligand |
+| "the rebuilt structure has wrong stereochemistry" | PDBFixer's loop builder made D-amino acids or cis bonds. Model the loop elsewhere (AlphaFold, Modeller, SWISS-MODEL) and give that structure as the input, or use `gaps: cap` |
 | "gaff2 has no parameters for ..." | Unusual chemistry; it needs quantum-chemical fitting. Do not guess parameters |
 | "tleap could not build the topology" | The lines from tleap name the residue. Common: atoms with unusual names |
 | "overlaps are left in the membrane" | More `membrane.packing_loops` or `membrane.padding_nm` |

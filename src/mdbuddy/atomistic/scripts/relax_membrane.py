@@ -60,11 +60,27 @@ if not np.isfinite(final) or final > 0:
              "(membrane.packing_loops) or more lipid around the protein (membrane.padding_nm)")
 
 xyz = np.array(positions.value_in_unit(unit.angstrom))
+start = np.array(crd.positions.value_in_unit(unit.angstrom))
+
+
+def frame_shift(source, residue):
+    """tleap moves the system to the middle of the box, so the topology is in another frame than the files it was
+    built from. The shift is the same for every atom; it is taken from the first atom of the file, by its name."""
+    at = {a.name: a.index for a in residue.atoms()}
+    for line in open(source):
+        if line.startswith(("ATOM", "HETATM")):
+            name = line[12:16].strip()
+            if name not in at:
+                sys.exit(f"RELAX ERROR: {source} starts with atom {name}, which {residue.name} does not have")
+            return start[at[name]] - np.array([float(line[30 + 8 * k:38 + 8 * k]) for k in range(3)])
+    sys.exit(f"RELAX ERROR: {source} has no atoms")
+
 # tleap may put the atoms of a residue in another order than the file, so match them by name
 residues = [r for r in top.topology.residues() if next(r.atoms()).index >= n_solute]
 number, last, at = -1, None, {}
 for source, target in cfg["files"]:  # the same files with the new coordinates
     out = []
+    shift = frame_shift(source, residues[number + 1])
     for line in open(source):
         if line.startswith(("ATOM", "HETATM")):
             this = (source, line[17:20], line[22:27])
@@ -74,7 +90,7 @@ for source, target in cfg["files"]:  # the same files with the new coordinates
                 water = {"WAT", "HOH"}  # OpenMM renames it
                 if residues[number].name.strip() != line[17:20].strip() and not {residues[number].name, line[17:20]} <= water:
                     sys.exit(f"RELAX ERROR: residue {number + 1} is {line[17:20]} in {source}, {residues[number].name} in tleap")
-            x, y, z = xyz[at[line[12:16].strip()]]
+            x, y, z = xyz[at[line[12:16].strip()]] - shift
             line = f"{line[:30]}{x:8.3f}{y:8.3f}{z:8.3f}{line[54:]}"
         else:
             last = None

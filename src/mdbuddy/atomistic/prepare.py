@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .. import prepare as cg_prepare
+from ..provenance import CommandError
 from ..prepare import HEAVY_ATOMS, PARENT, convert, _pick_altlocs
 from ..structure import DUMMY_RESNAMES, WATER_RESNAMES, Atom, read_pdb
 from . import chemistry
@@ -317,7 +318,11 @@ def repair(spec, cx: Complex, header: list[str], work: Path, python: Callable[[]
            "obstacles": [[a.x, a.y, a.z] for l in cx.ligands for a in l] + [[a.x, a.y, a.z] for a in cx.ions]}
     (work / "repair.json").write_text(json.dumps(cfg, indent=1) + "\n")
     (work / "repair.py").write_text((Path(__file__).parent / "scripts" / "repair.py").read_text())
-    lock.run(entry, [python(), "repair.py", "repair.json"], cwd=work, log_name="repair.log")
+    from .amber import run_error
+    try:
+        lock.run(entry, [python(), "repair.py", "repair.json"], cwd=work, log_name="repair.log")
+    except CommandError as exc:
+        raise PrepareError(run_error(work / "repair.log") or str(exc)) from exc
 
     done, order = read_pdb(work / "repaired.pdb")[0], []
     for a in done:  # residues in file order; numbers may repeat, so compare with the previous atom

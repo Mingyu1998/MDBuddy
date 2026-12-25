@@ -41,6 +41,9 @@ def gromacs():
                        "Coulomb-14", "LJ-(SR)", "Coulomb-(SR)", "Coul.-recip."])
     text = run([gmx, "energy", "-f", "e.edr", "-o", "e.xvg"], "gromacs_energy.log", input=terms + "\n\n")
     e = {m.group(1).strip(): float(m.group(2)) for m in re.finditer(r"^(\S.{0,23}?)\s{2,}(-?[\d.e+]+) ", text, re.M)}
+    for name in ("Bond", "Angle", "Proper Dih.", "LJ-14", "Coulomb-14", "LJ (SR)", "Coulomb (SR)", "Coul. recip."):
+        if name not in e:
+            sys.exit(f"ENERGY ERROR: GROMACS did not report '{name}'; see gromacs_energy.log")
     g = lambda *names: sum(e.get(n, 0.0) for n in names)
     return {"bonds and angles": g("Bond", "Angle", "U-B"), "dihedrals": g("Proper Dih.", "Per. Imp. Dih.", "Improper Dih."),
             "correction maps": g("CMAP Dih."),
@@ -60,8 +63,14 @@ def amber():
     out = out[out.index(" NSTEP ="):]
     out = out[:out.index("----")] if "----" in out else out[:1500]
     e = {}
-    for m in re.finditer(r"(BOND|ANGLE|DIHED|UB|IMP|CMAP|1-4 NB|1-4 EEL|VDWAALS|EELEC)\s*=\s*(-?[\d.]+)", out):
+    for m in re.finditer(r"(BOND|ANGLE|DIHED|UB|IMP|CMAP|1-4 NB|1-4 EEL|VDWAALS|EELEC)\s*=\s*(\S+)", out):
+        if set(m.group(2)) == {"*"}:  # a number too large for its column: atoms are on top of each other
+            sys.exit(f"ENERGY ERROR: AMBER prints {m.group(1)} as '{m.group(2)}', a number too large for its column. "
+                     "The system has overlapping atoms; see amber.out")
         e.setdefault(m.group(1), float(m.group(2)) * 4.184)
+    missing = {"BOND", "ANGLE", "DIHED", "1-4 NB", "1-4 EEL", "VDWAALS", "EELEC"} - set(e)
+    if missing:
+        sys.exit(f"ENERGY ERROR: AMBER did not report {', '.join(sorted(missing))}; see amber.out")
     g = lambda *names: sum(e.get(n, 0.0) for n in names)
     return {"bonds and angles": g("BOND", "ANGLE", "UB"), "dihedrals": g("DIHED", "IMP"), "correction maps": g("CMAP"),
             "nonbonded": g("1-4 NB", "1-4 EEL", "VDWAALS", "EELEC")}

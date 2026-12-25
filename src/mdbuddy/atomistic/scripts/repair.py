@@ -6,6 +6,7 @@ Reproducible on one machine: OpenMM places hydrogens with Python's random module
 CPU platform gives identical results only with one thread and deterministic forces.
 """
 import json
+import math
 import random
 import sys
 
@@ -69,6 +70,44 @@ LocalEnergyMinimizer.minimize(context, maxIterations=1000)
 state = context.getState(getPositions=True, getEnergy=True)
 print(f"built {built} atoms in existing residues and {len(new)} residues; relaxed {moving} new atoms and hydrogens; "
       f"energy {before} -> {state.getPotentialEnergy()}")
+
+
+def vector(a, b):
+    return [y - x for x, y in zip(positions[a], positions[b])]
+
+
+def cross(u, v):
+    return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+
+
+def dot(u, v):
+    return sum(x * y for x, y in zip(u, v))
+
+
+# the force field has no mirror-image residues and no barrier between cis and trans, so a wrongly built
+# residue stays wrong for the whole simulation. L and trans are what proteins are made of.
+positions = [[v.x, v.y, v.z] for v in state.getPositions().value_in_unit(unit.nanometer)]
+residues = list(fixer.topology.residues())
+wrong, previous = [], None
+for r in residues:
+    at = {a.name: a.index for a in r.atoms()}
+    if {"N", "CA", "C"} <= at.keys():
+        if "CB" in at and dot(cross(vector(at["CA"], at["N"]), vector(at["CA"], at["C"])), vector(at["CA"], at["CB"])) < 0:
+            wrong.append(f"{r.name}{r.id} is a D-amino acid")
+        if previous and sum(x * x for x in vector(previous["C"], at["N"])) < 0.04:
+            b1, b2, b3 = vector(previous["CA"], previous["C"]), vector(previous["C"], at["N"]), vector(at["N"], at["CA"])
+            n1, n2 = cross(b1, b2), cross(b2, b3)
+            omega = math.degrees(math.acos(max(-1.0, min(1.0, dot(n1, n2) / math.sqrt(dot(n1, n1) * dot(n2, n2))))))
+            if omega < 90 and r.name != "PRO":
+                wrong.append(f"the bond {previous['name']}-{r.name}{r.id} is cis (omega {omega:.0f} degrees)")
+        previous = {**at, "name": f"{r.name}{r.id}"}
+    else:
+        previous = None
+if wrong:
+    print("REPAIR ERROR: the rebuilt structure has wrong stereochemistry:\n  - " + "\n  - ".join(wrong)
+          + "\nThis comes from the model builder, not from your structure. Build the loop with a structure prediction "
+            "program and give that file, or close the chain with caps (structure.gaps: cap).")
+    sys.exit(1)
 
 n = fixer.topology.getNumAtoms()
 modeller = Modeller(fixer.topology, state.getPositions()[:n])
