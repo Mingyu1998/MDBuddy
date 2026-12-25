@@ -109,7 +109,8 @@ def test_martinize_command_elastic_merges_oligomer():
 def test_martinize_command_go_and_no_merge():
     s = mkspec(coarse_grain={"model": "go", "merge_chains": "none"})
     joined = " ".join(martinize.build_command(s, "in.pdb", ["A", "B"], []))
-    assert "-go -go-eps 9.414" in joined and "-elastic" not in joined and "-merge" not in joined
+    assert "-go -go-eps 9.414" in joined and "-elastic" not in joined
+    assert joined.endswith("-merge A -merge B")  # two molecules, each kept whole
 
 
 def test_martinize_command_m22_and_custom_merge():
@@ -119,8 +120,16 @@ def test_martinize_command_m22_and_custom_merge():
     assert "-merge A,B -merge C,D" in joined
 
 
-def test_single_chain_never_merged():
-    assert martinize.merge_args(mkspec(), ["A"]) == []
+def test_a_chain_is_always_kept_whole():
+    """martinize2 splits a chain at a missing loop, and pieces that are separate molecules share no
+    elastic network or Go contacts. Merging each chain with itself prevents that."""
+    assert martinize.merge_args(mkspec(), ["A"]) == ["-merge", "A"]
+    cut = lambda groups, model="elastic": martinize.merge_args(
+        mkspec(coarse_grain={"model": model, "merge_chains": groups}), ["A", "B", "C"])
+    assert cut("none") == ["-merge", "A", "-merge", "B", "-merge", "C"]
+    assert cut([["A", "B"]]) == ["-merge", "A,B", "-merge", "C"]
+    assert cut("auto") == ["-merge", "A,B,C"]
+    assert cut("none", "none") == [] and cut("auto", "none") == []  # no network to keep together
 
 
 # --- COBY arguments -----------------------------------------------------------
@@ -495,7 +504,9 @@ def test_run_sh_time_limit(tmp_path):
     rc, ran, _, _ = run_the_runner(tmp_path, env_extra={"MAXH": "0.01"})
     assert rc == 3 and ran == []  # no time for another stage
     rc, ran, _, _ = run_the_runner(tmp_path, "", "step6.0", env_extra={"MAXH": "2"})
-    assert rc == 0 and "-maxh 2.0000" in (tmp_path / "gmx_dir" / "calls.txt").read_text()
+    calls = (tmp_path / "gmx_dir" / "calls.txt").read_text().split()
+    # two hours minus the whole seconds that have passed, which can be more than none
+    assert rc == 0 and 1.98 < float(calls[calls.index("-maxh") + 1]) <= 2.0
 
 
 @pytest.mark.parametrize("status, resubmits", [(3, True), (0, False), (1, False)])

@@ -17,8 +17,8 @@ PDB / OPM / file ──► clean (+ rebuild missing atoms) ──► orient ─�
 ```
 
 Scope: **membrane proteins from existing structures, including engineered or predicted ones without
-OPM data. Martini 3 (2025 lipidome) and Martini 2.2, GROMACS.** Co-folding input, soluble proteins
-and other engines are planned.
+OPM data. Martini 3 (2025 lipidome) and Martini 2.2, GROMACS.** Flat bilayers and nanodiscs. Co-folding input, soluble
+proteins and other engines are planned.
 
 ## Works with any AI agent
 
@@ -68,6 +68,18 @@ mdbuddy orient guess design.pdb --html view.html
 ```
 
 Method, benchmark and limitations: [`skills/mdbuddy/references/orientation.md`](skills/mdbuddy/references/orientation.md).
+
+## Nanodiscs
+
+```yaml
+membrane: {type: nanodisc, lipids: {POPC: 3, POPG: 1}}
+nanodisc: {belt: MSP1D1}     # MSP1D1dH4H5 | MSP1D1dH5 | MSP1D1 | MSP1E3D1 | your own sequence or structure
+```
+
+MDBuddy builds the two scaffold-protein belts from their sequence, places your protein in the middle, fills the
+disc with lipids and checks that all of them ended up inside. Sizes and lipid numbers follow experiment: an empty
+MSP1D1 disc gets 78 POPC per leaflet (80 DMPC measured). Details, belt geometry and limits:
+[`skills/mdbuddy/references/nanodisc.md`](skills/mdbuddy/references/nanodisc.md).
 
 ## Ions, ligands and modified residues
 
@@ -201,12 +213,12 @@ pytest
 ```
 
 The tests use small stand-ins for martinize2, COBY and the force-field downloads, so
-they run anywhere without the real tools. CI also builds three examples with the real tools and runs
+they run anywhere without the real tools. CI also builds four examples with the real tools and runs
 minimisation and the first NPT stage in GROMACS.
 
 ## Status
 
-v0.4.0. Tested end-to-end with the real tools (martinize2 0.15.0, COBY 1.0.15, PDBFixer/OpenMM 8)
+v0.5.0. Tested end-to-end with the real tools (martinize2 0.15.0, COBY 1.0.15, PDBFixer/OpenMM 8)
 and, for everything below, with **GROMACS 2021.4**: `gmx grompp -maxwarn 0` plus minimisation and
 at least the first NPT stage, run and checked.
 

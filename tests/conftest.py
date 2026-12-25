@@ -54,7 +54,8 @@ def opm_pdb(tmp_path: Path) -> Path:
 
 
 FAKE_MARTINIZE = r'''#!{python}
-"""Stand-in for martinize2: one BB bead per residue, one molecule (chains merged)."""
+"""Stand-in for martinize2: one BB bead per residue, one molecule, or one per -merge group if there
+are several (then all groups must have the same residues)."""
 import sys
 args = sys.argv[1:]
 def opt(flag, default=None):
@@ -70,13 +71,14 @@ with open(xout, "w") as fh:
         fh.write("ATOM  %5d  BB  %3s %s%4d    %8.3f%8.3f%8.3f  1.00  0.00\n" % (i, rn, ch, ri, x, y, z))
     fh.write("END\n")
 mol = name + "_0"
+copies = max(1, args.count("-merge"))
 with open(mol + ".itp", "w") as fh:
     fh.write("#ifndef POSRES_FC\n#define POSRES_FC 1000\n#endif\n\n[ moleculetype ]\n%s 1\n\n[ atoms ]\n" % mol)
-    for i, (rn, ch, ri, x, y, z) in enumerate(res, 1):
+    for i, (rn, ch, ri, x, y, z) in enumerate(res[:len(res) // copies], 1):
         q = 1.0 if rn == "LYS" else 0.0
         fh.write("%d P5 %d %s BB %d %.1f\n" % (i, ri, rn, i, q))
 with open(top, "w") as fh:
-    fh.write('#include "martini.itp"\n#include "%s.itp"\n\n[ system ]\nx\n\n[ molecules ]\n%s 1\n' % (mol, mol))
+    fh.write('#include "martini.itp"\n#include "%s.itp"\n\n[ system ]\nx\n\n[ molecules ]\n%s %d\n' % (mol, mol, copies))
 print("INFO done")
 '''
 
@@ -86,7 +88,10 @@ def _write(prefix, atoms, box, mols):
     with open(prefix + ".gro", "w") as fh:
         fh.write("fake\n%d\n" % len(atoms))
         for i, (ri, rn, an) in enumerate(atoms, 1):
-            fh.write("%5d%-5s%5s%5d%8.3f%8.3f%8.3f\n" % (ri, rn, an, i, 1.0, 1.0, 1.0))
+            x, y, z = 1.0, 1.0, 1.0
+            if rn == "POPC":  # a tiny bilayer in the middle of the box
+                x, y, z = box[0] / 2, box[1] / 2, box[2] / 2 + (2.0 if ri % 2 else -2.0)
+            fh.write("%5d%-5s%5s%5d%8.3f%8.3f%8.3f\n" % (ri, rn, an, i, x, y, z))
         fh.write("%10.5f%10.5f%10.5f\n" % tuple(box))
 
 

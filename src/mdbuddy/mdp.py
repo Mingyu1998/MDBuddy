@@ -100,8 +100,11 @@ def stages(spec) -> list[Stage]:
     dt = float(spec.sim["timestep_fs"]) / 1000.0
     if spec.protein["orientation"] == "self_assembly":
         return cap_timestep(self_assembly_stages(spec), dt)
-    return cap_timestep([*EQUILIBRATION_STANDARD,
-                         production_stage(float(spec.sim["production_ns"]), dt)], dt)
+    ladder = cap_timestep([*EQUILIBRATION_STANDARD,
+                           production_stage(float(spec.sim["production_ns"]), dt)], dt)
+    if spec.is_nanodisc:  # the disc tumbles, so no box direction is special
+        ladder = [replace(st, pcoupltype="isotropic") for st in ladder]
+    return ladder
 
 
 def production_output_steps(output_ps: float, dt: float = PROD_DT) -> int:
@@ -247,7 +250,8 @@ def render(stage: Stage, spec, posres_enabled: bool, flexible_available: bool = 
         if stage.pcoupltype == "isotropic":
             pc: list[Row] = [
                 ("pcoupl", stage.pcoupl),
-                ("pcoupltype", "isotropic", "no bilayer yet: its orientation is decided by the assembly"),
+                ("pcoupltype", "isotropic", "a disc in water has no fixed direction" if spec.is_nanodisc else
+                 "no bilayer yet: its orientation is decided by the assembly"),
                 ("tau-p", tau_p, why),
                 ("compressibility", "3e-4", "bar^-1, Martini standard"),
                 ("ref-p", f"{pressure:g}", "bar"),

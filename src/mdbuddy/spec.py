@@ -38,6 +38,7 @@ TOPOLOGY_RULES = ("positive_inside", "as_found", "flip")
 STANDARD_RESIDUES = ("ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY", "HIS", "ILE", "LEU", "LYS", "MET", "PHE",
                      "PRO", "SER", "THR", "TRP", "TYR", "VAL")
 PAIR_LISTS = ("fixed", "auto")
+MEMBRANE_TYPES = ("bilayer", "nanodisc")
 POSRES = ("none", "backbone", "all")
 TC_GROUP_CHOICES = (["Protein", "MEMBRANE", "SOLVENT"], ["SOLU_MEMB", "SOLVENT"], ["MEMBRANE", "SOLVENT"], ["System"])
 CG_PROTEIN_KEYS = {"structure", "topology", "itps", "moleculetypes", "placement", "cx", "cy", "cz", "rx", "ry", "rz",
@@ -84,6 +85,7 @@ DEFAULTS: dict[str, Any] = {
         "extra_args": [],
     },
     "membrane": {
+        "type": "bilayer",  # bilayer | nanodisc (see the nanodisc section)
         "lipids": {"POPC": 1},
         "upper": None,
         "lower": None,
@@ -97,6 +99,13 @@ DEFAULTS: dict[str, Any] = {
         "lipid_padding": 3.0,
         "water_padding": 2.5,
         "min_box_z": 10.0,
+    },
+    "nanodisc": {  # membrane.type: nanodisc
+        "belt": "MSP1D1",  # built-in scaffold protein (nanodisc.SCAFFOLDS)
+        "sequence": None,  # or your own: one-letter sequence of the part that wraps the lipids
+        "structure": None,  # or a PDB file with a closed belt (any number of chains)
+        "lipids_per_leaflet": None,  # a number, e.g. from experiment; None fills the disc at membrane.apl
+        "network": "separate",  # elastic network within each belt (separate) or also between them (joined)
     },
     # Pre-coarse-grained proteins (e.g. protein islands from earlier simulations), inserted as given:
     # [{structure, topology | itps + moleculetypes, placement: keep | center, cx..rz, coby_args}]
@@ -254,6 +263,14 @@ class Spec:
         return self.protein["source"] != "none"
 
     @property
+    def is_nanodisc(self) -> bool:
+        return self.membrane["type"] == "nanodisc"
+
+    @property
+    def needs_martinize(self) -> bool:
+        return self.has_atomistic_protein or self.is_nanodisc
+
+    @property
     def cg_proteins(self) -> list[dict]:
         return self.data["cg_proteins"]
 
@@ -273,6 +290,30 @@ class Spec:
 
     def to_yaml(self) -> str:
         return yaml.safe_dump(self.data, sort_keys=False)
+
+
+def _validate_nanodisc(d: dict, problems: list[str]) -> None:
+    from .nanodisc import ONE_TO_THREE, SCAFFOLDS
+    n = d["nanodisc"]
+    if n["sequence"] is not None and n["structure"] is not None:
+        problems.append("nanodisc: give either sequence or structure, not both")
+    if n["belt"] not in SCAFFOLDS and n["sequence"] is None and n["structure"] is None:
+        problems.append(f"nanodisc.belt must be one of {', '.join(SCAFFOLDS)}; for another scaffold protein give "
+                        "nanodisc.sequence or nanodisc.structure")
+    if n["sequence"] is not None:
+        seq = "".join(str(n["sequence"]).split()).upper()
+        bad = sorted(set(seq) - set(ONE_TO_THREE))
+        if bad or not 80 <= len(seq) <= 800:
+            problems.append("nanodisc.sequence must be a one-letter protein sequence of 80 to 800 residues"
+                            + (f" (unknown letters: {', '.join(bad)})" if bad else f" (it has {len(seq)})"))
+    if n["network"] not in ("separate", "joined"):
+        problems.append("nanodisc.network must be 'separate' or 'joined'")
+    if d["protein"]["orientation"] == "self_assembly":
+        problems.append("membrane.type: nanodisc cannot be combined with orientation: self_assembly")
+    if d["cg_proteins"]:
+        problems.append("membrane.type: nanodisc cannot be combined with cg_proteins yet")
+    if d["coby"]["membranes"]:
+        problems.append("membrane.type: nanodisc builds its own membrane; remove coby.membranes")
 
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")  # also a folder name: not ".", ".." or "-x"
@@ -316,7 +357,12 @@ def _validate(d: dict, problems: list[str]) -> None:
             problems.append("self-assembly needs an atomistic protein (protein.source opm/rcsb/file)")
     if cgp and p["orientation"] == "self_assembly":
         problems.append("cg_proteins cannot be combined with self-assembly yet")
-    if d["membrane"]["box"] == "auto" and p["source"] == "none" and not cgp:
+    if m["type"] not in MEMBRANE_TYPES:
+        problems.append(f"membrane.type must be one of {MEMBRANE_TYPES}")
+    disc = m["type"] == "nanodisc"
+    if disc:
+        _validate_nanodisc(d, problems)
+    if d["membrane"]["box"] == "auto" and p["source"] == "none" and not cgp and not disc:
         problems.append("a membrane-only system needs an explicit membrane.box: [x, y, z]")
     if d["membrane"]["box"] == "auto" and (p["source"] != "none") + len(cgp) > 1:
         problems.append("membrane.box: auto sizes the box around one protein; with more than one protein "
@@ -456,7 +502,10 @@ def from_dict(user: dict, source_path: Optional[Path] = None) -> Spec:
             for k in ("cx", "cy", "cz", "rx", "ry", "rz"):
                 e.setdefault(k, 0.0)
             e.setdefault("coby_args", "")
-    no_protein = data["protein"]["source"] == "none" and not data["cg_proteins"]
+    disc = isinstance(data["membrane"], dict) and data["membrane"]["type"] == "nanodisc"
+    if disc and "comm_groups" not in (user.get("simulation") or {}):
+        data["simulation"]["comm_groups"] = ["System"]  # a disc is free to move through the water
+    no_protein = data["protein"]["source"] == "none" and not data["cg_proteins"] and not disc
     if no_protein and "coupling_groups" not in (user.get("simulation") or {}):
         data["simulation"]["coupling_groups"] = ["MEMBRANE", "SOLVENT"]
 

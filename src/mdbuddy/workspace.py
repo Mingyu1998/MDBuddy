@@ -47,6 +47,8 @@ FIRST_STAGE = {
     # lipid and solvent names decide which parameter files are installed
     "membrane.lipids": "forcefield", "membrane.upper": "forcefield", "membrane.lower": "forcefield",
     "membrane": "membrane",
+    "membrane.type": "clean", "nanodisc": "clean",  # the belt is built and repaired there
+    "nanodisc.network": "martinize", "nanodisc.lipids_per_leaflet": "membrane",
     "coby.membranes": "forcefield",
     "coby": "membrane",
     "solvent.salt_molarity": "membrane",
@@ -108,6 +110,8 @@ def _rewrite_paths(spec, visit: Callable[[str, str], str]) -> dict:
         if e.get("itps"):
             e["itps"] = [visit(f"{key}.itps", p) for p in e["itps"]]
         e["coby_args"] = tokens(f"{key}.coby_args", e["coby_args"])
+    if d["membrane"]["type"] == "nanodisc" and d["nanodisc"]["structure"]:
+        d["nanodisc"]["structure"] = visit("nanodisc.structure", d["nanodisc"]["structure"])
     ff = d["forcefield_files"]
     ff["extra_itps"] = [visit("forcefield_files.extra_itps", p) for p in ff["extra_itps"]]
     ff["replace"] = {name: visit("forcefield_files.replace", p) for name, p in (ff["replace"] or {}).items()}

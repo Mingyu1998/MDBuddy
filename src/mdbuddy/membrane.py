@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from . import cgprotein, lipids
+from . import cgprotein, lipids, nanodisc
 from .provenance import sha256
 from .structure import centre_of_geometry, extents, read_pdb
 
@@ -72,6 +72,9 @@ def membrane_arg(spec, extra: Optional[str] = None) -> str:
     m = spec.membrane
     lib = lipids.library_for(spec)
     leaflets = spec.leaflets()
+    per_leaflet = spec.data["nanodisc"]["lipids_per_leaflet"] if spec.is_nanodisc else None
+    if per_leaflet:  # COBY then takes the ratios as numbers of lipids
+        leaflets = {k: nanodisc.lipid_counts(v, per_leaflet) for k, v in leaflets.items()}
     upper_apl = m["upper_apl"] or m["apl"]
     lower_apl = m["lower_apl"] or m["apl"]
     head = []
@@ -80,6 +83,8 @@ def membrane_arg(spec, extra: Optional[str] = None) -> str:
     extra = spec.data["coby"]["membrane_args"] if extra is None else extra
     if extra:
         head.append(extra)
+    if per_leaflet:
+        head.append("lipid_optim:abs_val")
     return " ".join(head + [
         f"leaflet:upper {_composition(leaflets['upper'], lib, m['lipid_apl'])} apl:{_fmt(upper_apl)}",
         f"leaflet:lower {_composition(leaflets['lower'], lib, m['lipid_apl'])} apl:{_fmt(lower_apl)}",
@@ -157,9 +162,11 @@ def _extent_nm(xyz) -> tuple[float, float, float]:
 
 
 def write_script(spec, work: Path, cg_pdb: Optional[Path], molecules, itp_files: list[Path],
-                 membrane_center_z_A: float = 0.0, cg_entries: list[dict] = ()) -> tuple[Path, dict]:
+                 membrane_center_z_A: float = 0.0, cg_entries: list[dict] = (),
+                 disc: Optional[dict] = None) -> tuple[Path, dict]:
     """Write coby_build.py. ``cg_pdb``/``molecules``: the martinized protein (None if there is none);
-    ``cg_entries``: pre-coarse-grained proteins from cgprotein.prepare."""
+    ``cg_entries``: pre-coarse-grained proteins from cgprotein.prepare, or the belts of a nanodisc,
+    whose ring ``disc`` describes (nanodisc.coarse_grain)."""
     work.mkdir(parents=True, exist_ok=True)
     rel = lambda p: Path(_relpath(p, work)).as_posix()
     files = _UserFiles(spec, work)
@@ -168,14 +175,18 @@ def write_script(spec, work: Path, cg_pdb: Optional[Path], molecules, itp_files:
         atoms, _ = read_pdb(cg_pdb)
         if not atoms:
             raise MembraneError(f"{cg_pdb} contains no beads")
-        box = box_size(spec, atoms)
+        box = nanodisc.box_size(spec, disc, atoms) if disc else box_size(spec, atoms)
         cz = protein_offset_nm(spec, atoms, membrane_center_z_A)
         if abs(cz) > box[2] / 2:
             raise MembraneError(
                 f"protein would be shifted by {cz:.1f} nm, outside the box; the input does not look "
                 "membrane-oriented. Use an OPM structure or set protein.membrane_center_z.")
-        proteins.append(protein_arg(spec, rel(cg_pdb), molecules, cz,
-                                    files.string(spec.data["coby"]["protein_args"])))
+        extra = files.string(spec.data["coby"]["protein_args"])
+        if disc:
+            extra = f"{nanodisc.centring(atoms, membrane_center_z_A)} {extra}".strip()
+        proteins.append(protein_arg(spec, rel(cg_pdb), molecules, cz, extra))
+    elif disc:
+        box = nanodisc.box_size(spec, disc)
     else:
         box = box_size(spec, extent_nm=_extent_nm(cg_entries[0]["xyz"]) if cg_entries else None)
     notes = []
@@ -187,7 +198,10 @@ def write_script(spec, work: Path, cg_pdb: Optional[Path], molecules, itp_files:
 
     coby = spec.data["coby"]
     lib = lipids.library_for(spec)
-    membranes = [fill_params(files.string(m), lib) for m in coby["membranes"]] or [membrane_arg(spec, files.string(coby["membrane_args"]))]
+    membranes = [fill_params(files.string(m), lib) for m in coby["membranes"]]
+    if not membranes:
+        extra = files.string(coby["membrane_args"])
+        membranes = [membrane_arg(spec, f"{nanodisc.membrane_options(disc)} {extra}".strip() if disc else extra)]
     kwargs = {
         "randseed": spec.seed,
         "box": box,

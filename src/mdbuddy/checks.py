@@ -35,6 +35,7 @@ NUMBERS: dict[str, tuple[float, float, str]] = {
     "membrane.lipid_padding": (0.6, 100, "nm; below 0.6 the protein interacts with its periodic copy"),
     "membrane.water_padding": (0.6, 100, "nm; below 0.6 the protein interacts with its periodic copy"),
     "membrane.min_box_z": (3, 1000, "nm"),
+    "nanodisc.lipids_per_leaflet": (5, 2000, "lipids in each leaflet"),
     "self_assembly.water_per_lipid": (5, 1000, "water beads per lipid"),
     "self_assembly.run_ns": (0.001, 1e6, "ns"),
     "solvent.salt_molarity": (0, 6, "mol/L, not mM"),
@@ -45,11 +46,11 @@ NUMBERS: dict[str, tuple[float, float, str]] = {
     "simulation.output_ps": (0.001, 1e7, "ps"),
     "simulation.gromacs_maxwarn": (0, 1e6, ""),
 }
-INTEGERS = {"seed", "coarse_grain.go.res_dist", "coarse_grain.maxwarn", "simulation.gromacs_maxwarn"}
+INTEGERS = {"seed", "nanodisc.lipids_per_leaflet", "coarse_grain.go.res_dist", "coarse_grain.maxwarn", "simulation.gromacs_maxwarn"}
 BOOLEANS = {"self_assembly.restrain_protein"}
 STRINGS = {"name", "output_dir", "protein.path", "coarse_grain.dssp", "coarse_grain.molecule_name",
            "coby.membrane_args", "coby.protein_args", "coby.solvation_args", "solvent.water", "solvent.cation",
-           "solvent.anion", "forcefield_files.ff_dir"}
+           "solvent.anion", "forcefield_files.ff_dir", "nanodisc.sequence", "nanodisc.structure"}
 STRING_LISTS = {"protein.chains", "protein.keep_hetatm", "coby.membranes", "forcefield_files.optional",
                 "forcefield_files.extra_itps"}
 MIN_BOX_NM = 3.0  # twice the pair-list cut-off (1.35 nm), with a margin
