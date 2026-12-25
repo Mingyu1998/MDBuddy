@@ -24,7 +24,7 @@ def server(monkeypatch, *answers):
 
 
 def http(code):
-    return urllib.error.HTTPError("http://x", code, "?", {}, None)
+    return urllib.error.HTTPError("http://x", code, "?", {}, io.BytesIO())  # Python 3.9 needs a body
 
 
 def test_temporary_errors_are_retried(tmp_path, monkeypatch):
@@ -40,7 +40,8 @@ def test_gives_up_in_the_end(tmp_path, monkeypatch):
     assert len(waits) == 3 and not (tmp_path / "f").exists()
 
 
-@pytest.mark.parametrize("error", [http(404), http(403), urllib.error.URLError(socket.gaierror("no such host"))])
+@pytest.mark.parametrize("error", [http(404), http(403), urllib.error.URLError(socket.gaierror("no such host"))],
+                         ids=["missing", "refused", "unknown host"])
 def test_final_errors_are_reported_at_once(tmp_path, monkeypatch, error):
     waits = server(monkeypatch, error)
     with pytest.raises(fetch.FetchError):
