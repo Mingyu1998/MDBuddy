@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import http.client
 import shutil
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -18,7 +20,28 @@ class FetchError(RuntimeError):
     pass
 
 
+RETRY_AFTER = (1.0, 3.0, 9.0)  # seconds before the second, third and fourth attempt
+
+
+def _temporary(exc: Exception) -> bool:
+    """Worth another try: the server is busy or the connection broke. Not: no such file, no such host."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code in (429, 500, 502, 503, 504)
+    reason = getattr(exc, "reason", exc)
+    return isinstance(reason, (TimeoutError, ConnectionError, http.client.HTTPException))
+
+
 def download(url: str, dest: Path, timeout: float = 60.0) -> None:
+    for wait in (*RETRY_AFTER, None):
+        try:
+            return _download_once(url, dest, timeout)
+        except FetchError as exc:
+            if wait is None or not _temporary(exc.__cause__):
+                raise
+            time.sleep(wait)
+
+
+def _download_once(url: str, dest: Path, timeout: float) -> None:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp, open(dest, "wb") as out:
@@ -26,7 +49,7 @@ def download(url: str, dest: Path, timeout: float = 60.0) -> None:
     except urllib.error.HTTPError as exc:
         dest.unlink(missing_ok=True)
         raise FetchError(f"HTTP {exc.code} while downloading {url}") from exc
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
         dest.unlink(missing_ok=True)
         raise FetchError(f"could not download {url}: {exc}") from exc
 
