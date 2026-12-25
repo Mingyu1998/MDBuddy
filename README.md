@@ -291,7 +291,7 @@ in GROMACS 2026.3, AMBER 26 (sander) and OpenMM 8.6, term by term.
 | B-DNA dodecamer | 1BNA, OL21/OPC3 | built and checked |
 | Estrogen receptor + 4-hydroxytamoxifen | 3ERT, ligand charge +1 from SMILES, 12 rebuilt side chains | built and checked |
 | EGFR kinase | 1M17, T766M, loops capped | built and checked |
-| KcsA in POPC/CHL1 + POPE/POPG | OPM 1BL8, hydrophobic placement, Lipid21, 165 lipids, 49034 atoms | the whole ladder in GROMACS and OpenMM; AMBER through equilibration |
+| KcsA in POPC/CHL1 + POPE/POPG | OPM 1BL8, hydrophobic placement, Lipid21, 165 lipids, 49034 atoms | the whole ladder in GROMACS, AMBER and OpenMM; the box held at 7.50 x 7.50 x 8.95 nm |
 
 The Martini builder is tested end-to-end with the real tools (martinize2 0.15.0, COBY 1.0.15, PDBFixer/OpenMM 8)
 and, for everything below, with **GROMACS 2021.4**: `gmx grompp -maxwarn 0` plus minimisation and
