@@ -290,6 +290,13 @@ def test_report(tmp_path, monkeypatch):
     assert len(list(csv.reader(open(files[1])))) == 7
 
 
+def test_small_errors_are_not_shown_as_zero():
+    assert compare._with_error(compare.summary([3.975, 3.972]), 2) == "3.974 ± 0.002"
+    assert compare._with_error(compare.summary([3.71, 3.75]), 2) == "3.73 ± 0.02"
+    assert compare._with_error(compare.summary([3.71]), 2) == "3.71"
+    assert compare._with_error(compare.summary([2.0, 2.0]), 1) == "2.0 ± 0.0"  # really zero
+
+
 def test_report_says_what_is_missing(tmp_path, monkeypatch):
     s = study.load(write_study(tmp_path, replicas=3))
     monkeypatch.setattr(compare, "measure", fake_measure({("a", 1): 3.7, ("a", 2): 3.8, ("b", 1): 3.75, ("b", 3): 3.74},

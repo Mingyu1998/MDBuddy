@@ -242,6 +242,15 @@ def _number(v: Optional[float], digits: int, sign: str = "") -> str:
     return "-" if v is None else f"{v:{sign}.{digits}f}"
 
 
+def _with_error(s: dict, digits: int) -> str:
+    """'3.71 ± 0.02'; more digits if the error would otherwise read 0.00."""
+    if s["se"] is None:
+        return _number(s["mean"], digits)
+    while s["se"] and float(f"{s['se']:.{digits}f}") == 0 and digits < 6:
+        digits += 1
+    return f"{_number(s['mean'], digits)} ± {_number(s['se'], digits)}"
+
+
 def markdown(r: dict) -> str:
     ref = r["reference"]
     out = [f"# {r['study']}", "", f"Reference: **{ref}**. Mean ± standard error over the replicas; the first "
@@ -254,7 +263,7 @@ def markdown(r: dict) -> str:
     for m in r["metrics"]:
         d, unit = m["digits"], f" {m['unit']}" if m["unit"] else ""
         for i, (v, s) in enumerate(m["variants"].items()):
-            value = _number(s["mean"], d) + (f" ± {_number(s['se'], d)}" if s["se"] is not None else "") + unit
+            value = _with_error(s, d) + unit
             x = m["differences"].get(v)
             if x is None:
                 cells = ("reference" if v == ref else "", "")
