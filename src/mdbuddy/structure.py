@@ -60,9 +60,10 @@ class Atom:
         name = self.name
         # PDB convention: names shorter than 4 chars start in column 14
         name_field = f" {name:<3}" if len(name) < 4 else name[:4]
+        residue = f"{self.resname:>3} " if len(self.resname) < 4 else self.resname[:4]  # e.g. CHARMM's GLUP
         return (
             f"{self.record:<6}{serial % 100000:>5} {name_field}{self.altloc or ' '}"
-            f"{self.resname:>3} {self.chain or ' '}{self.resid % 10000:>4}{self.icode or ' '}   "
+            f"{residue}{self.chain or ' '}{self.resid % 10000:>4}{self.icode or ' '}   "
             f"{self.x:8.3f}{self.y:8.3f}{self.z:8.3f}{self.occupancy:6.2f}{self.bfactor:6.2f}"
             f"          {self.element:>2}"
         )

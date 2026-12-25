@@ -1,8 +1,11 @@
 # MDBuddy
 
-**An agent skill and command-line tool for building Martini coarse-grained
-membrane-protein systems for GROMACS. A reproducible alternative to
-CHARMM-GUI Martini Maker.**
+**Agent skills and a command-line tool for building molecular dynamics systems. A
+reproducible alternative to CHARMM-GUI.**
+
+- **Martini coarse-grained membrane proteins** for GROMACS (`mdbuddy build`), described first.
+- **All-atom systems** for GROMACS, AMBER and OpenMM (`mdbuddy atomistic build`), described under
+  [All-atom systems](#all-atom-systems).
 
 Give it a PDB ID and a description of the membrane. It returns a GROMACS folder
 ready to run: coordinates, topology, force-field files, index groups, a
@@ -17,8 +20,7 @@ PDB / OPM / file ──► clean (+ rebuild missing atoms) ──► orient ─�
 ```
 
 Scope: **membrane proteins from existing structures, including engineered or predicted ones without
-OPM data. Martini 3 (2025 lipidome) and Martini 2.2, GROMACS.** Flat bilayers and nanodiscs. Co-folding input, soluble
-proteins and other engines are planned.
+OPM data. Martini 3 (2025 lipidome) and Martini 2.2, GROMACS.** Flat bilayers and nanodiscs.
 
 ## Works with any AI agent
 
@@ -102,7 +104,43 @@ The report compares bilayer thickness near the protein, tilt, RMSD, fluctuations
 confidence intervals over the replicas, and says when the runs cannot resolve a difference. Details:
 [`skills/mdbuddy/references/compare.md`](skills/mdbuddy/references/compare.md).
 
-## Ions, ligands and modified residues
+## All-atom systems
+
+Proteins, protein-ligand complexes, DNA/RNA and membrane proteins, for three engines from one spec:
+
+```yaml
+mdbuddy_atomistic: 1
+name: t4l
+structure: {source: rcsb, id: 181l, remove: [HED], mutations: ["A:S44F"], ph: 7.0}
+ligands: [{resname: BNZ, smiles: "c1ccccc1", charge: 0}]
+forcefield: {protein: ff19SB, water: opc}
+solvent: {shape: octahedron, padding_nm: 1.2, salt: NaCl, concentration: 0.15}
+simulation: {engines: [gromacs, amber, openmm], temperature: 300, production_ns: 100}
+```
+
+```bash
+mdbuddy atomistic doctor            # needs AmberTools, PROPKA, PDBFixer, ParmEd, RDKit, OpenMM (all on conda-forge)
+mdbuddy atomistic build t4l.yaml
+```
+
+| | Choices |
+|---|---|
+| Protein | ff19SB, ff14SB, ff15ipq, fb15, CHARMM36m (its GROMACS files are a separate download) |
+| Water | TIP3P, OPC, OPC3, SPC/E, SPC/Eb, TIP4P-Ew, TIP3P-FB, TIP4P-FB |
+| Ligands, lipids, nucleic acids | GAFF2 with AM1-BCC, Lipid21, OL21/OL15/bsc1, OL3/ROC/Shaw |
+| Structure | point mutations, phosphorylated residues, protonation at a pH (PROPKA), disulfides, caps, short loops |
+| Box | cubic, rectangular, truncated octahedron; 2 or 4 fs steps |
+
+- **It does not guess chemistry.** Unknown hetero groups, missing loops, and ligands without a SMILES and a charge stop
+  the build with the choices you have. Unusual protonation states are listed with their pKa and the reason.
+- **The engines are compared.** Each build evaluates the start structure in GROMACS, AMBER and OpenMM and stops if they
+  disagree. This matters: a plain ParmEd translation of ff19SB to GROMACS uses one of its backbone correction maps (one per kind of
+  amino acid) for all residues, without a warning. MDBuddy keeps them all.
+- Not covered: CHARMM36m with ligands or membranes, covalent ligands, glycans, free energy and QM/MM input.
+
+The skill for it is [`skills/mdbuddy-atomistic`](skills/mdbuddy-atomistic/SKILL.md).
+
+## Ions, ligands and modified residues (Martini)
 
 Selenomethionine is built as methionine. Everything else that is not protein is removed and listed in the
 build log, so a missing cofactor is never a surprise. Bound ions can be kept (`protein.keep_hetatm: [K]`),
@@ -234,12 +272,13 @@ pytest
 ```
 
 The tests use small stand-ins for martinize2, COBY and the force-field downloads, so
-they run anywhere without the real tools. CI also builds four examples with the real tools and runs
-minimisation and the first NPT stage in GROMACS.
+they run anywhere without the real tools. CI also builds four Martini examples with the real tools and runs
+minimisation and the first NPT stage in GROMACS, and builds two all-atom examples in which GROMACS, AMBER and OpenMM
+must agree on the energy.
 
 ## Status
 
-v0.6.0. Tested end-to-end with the real tools (martinize2 0.15.0, COBY 1.0.15, PDBFixer/OpenMM 8)
+v0.7.0. The Martini builder is tested end-to-end with the real tools (martinize2 0.15.0, COBY 1.0.15, PDBFixer/OpenMM 8)
 and, for everything below, with **GROMACS 2021.4**: `gmx grompp -maxwarn 0` plus minimisation and
 at least the first NPT stage, run and checked.
 

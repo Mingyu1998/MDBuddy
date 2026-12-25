@@ -286,6 +286,60 @@ def cmd_compare(args) -> int:
     return 0
 
 
+def cmd_atomistic(args) -> int:
+    from .atomistic import build as aa_build, spec as aa_spec, tools as aa_tools
+    if args.action == "doctor":
+        rows = aa_tools.doctor()
+        ready = all(r["ok"] for r in rows if r["required"])
+        if args.json:
+            print(json.dumps({"ready": ready, "checks": rows}, indent=2))
+        else:
+            for r in rows:
+                print(f"[{'OK  ' if r['ok'] else 'MISS'}] {r['name']:<18} ({'required' if r['required'] else 'optional'}) "
+                      f"{r['for']}{': ' + r['detail'] if r['detail'] else ''}")
+            print("\nReady to build." if ready else f"\nNot ready. Install what is missing, for example with\n    {aa_tools.INSTALL}")
+        return 0 if ready else 1
+    if not args.target:
+        print(f"mdbuddy atomistic {args.action}: give a {'name' if args.action == 'init' else 'spec file'}", file=sys.stderr)
+        return 1
+    if args.action == "init":
+        path = Path(args.output or f"{args.target}.yaml")
+        if path.exists() and not args.force:
+            print(f"{path} exists; use --force to overwrite", file=sys.stderr)
+            return 1
+        path.write_text(aa_spec.TEMPLATE.format(name=args.target, pdb_id=args.pdb_id or "1aki"))
+        print(f"wrote {path}")
+        return 0
+    try:
+        s = aa_spec.load(args.target)
+    except (spec_mod.SpecError, OSError) as exc:
+        if args.json:
+            print(json.dumps({"valid": False, "problems": getattr(exc, "problems", [str(exc)])}, indent=2))
+        else:
+            print(exc, file=sys.stderr)
+        return 1
+    if args.action == "validate":
+        if args.json:
+            print(json.dumps({"valid": True, "resolved": s.data, "notes": s.notes()}, indent=2))
+        else:
+            print(s.to_yaml())
+            for note in s.notes():
+                print(f"# NOTE {note}")
+            print(f"# spec is valid; output directory: {s.output_dir()}")
+        return 0
+    try:
+        result = aa_build.build(s, force=args.force, check=not args.no_check,
+                                log=(lambda m: print(m, file=sys.stderr)) if args.json else print)
+    except (BuildError, RuntimeError) as exc:
+        print(f"\nBUILD FAILED: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps({"output_dir": str(result["output_dir"]), "report": result["report"]}, indent=2, default=str))
+    else:
+        print(f"\nDone: {result['output_dir']} (start with README.md there)")
+    return 0
+
+
 SKILL_DIRS = {
     # agent: (user-level, project-level) skill directories (Agent Skills / SKILL.md format)
     "claude": ("~/.claude/skills", ".claude/skills"),
@@ -295,23 +349,23 @@ SKILL_DIRS = {
 }
 
 
-def skill_source() -> Path:
-    return Path(__file__).resolve().parent / "skill"  # a copy of skills/mdbuddy (tools/sync_skill.py)
+def skill_sources() -> list[Path]:
+    folder = Path(__file__).resolve().parent / "skill"  # a copy of skills/ (tools/sync_skill.py)
+    return sorted(p for p in folder.iterdir() if (p / "SKILL.md").is_file())
 
 
 def cmd_skill(args) -> int:
     import shutil
-    src = skill_source()
     targets = []
     agents = list(SKILL_DIRS) if args.agent == "all" else [args.agent]
     if args.dest:
-        targets.append(Path(args.dest).expanduser() / "mdbuddy")
+        targets.append(Path(args.dest).expanduser())
     else:
         for agent in agents:
             base = SKILL_DIRS[agent][0 if args.scope == "user" else 1]
             root = Path(base).expanduser() if args.scope == "user" else Path(args.project) / base
-            targets.append(root / "mdbuddy")
-    for dest in dict.fromkeys(targets):
+            targets.append(root)
+    for src, dest in ((src, root / src.name) for root in dict.fromkeys(targets) for src in skill_sources()):
         if dest.exists():
             if not args.force:
                 print(f"{dest} exists; use --force to replace it")
@@ -424,6 +478,17 @@ def main(argv=None) -> int:
                                                                "equilibration (default 0.25)")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_compare)
+
+    p = sub.add_parser("atomistic", aliases=["aa"], help="all-atom systems for GROMACS, AMBER and OpenMM")
+    p.add_argument("action", choices=("doctor", "init", "validate", "build"),
+                   help="doctor: what is installed; init NAME: write a spec template; validate SPEC; build SPEC")
+    p.add_argument("target", nargs="?", help="init: name of the system; validate, build: the spec file")
+    p.add_argument("--pdb-id", help="init: PDB entry to put into the template")
+    p.add_argument("-o", "--output", help="init: file to write")
+    p.add_argument("--force", action="store_true", help="overwrite an existing file or build")
+    p.add_argument("--no-check", action="store_true", help="build: skip grompp and the comparison of energies between engines")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_atomistic)
 
     p = sub.add_parser("skill", help="install the MDBuddy agent skill (SKILL.md) for an AI coding agent")
     p.add_argument("action", choices=("install",))

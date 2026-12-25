@@ -1,0 +1,13 @@
+# T4 lysozyme L99A with benzene in its engineered cavity (PDB 181L): protein, ligand, three engines.
+#   mdbuddy atomistic build examples/t4l_benzene_aa.yaml
+mdbuddy_atomistic: 1
+name: t4l_benzene_aa
+structure:
+  source: rcsb
+  id: 181l
+  remove: [HED]             # hydroxyethyl disulfide from the crystallisation
+ligands:
+  - {resname: BNZ, smiles: "c1ccccc1", charge: 0}
+forcefield: {protein: ff19SB, water: opc}
+solvent: {shape: octahedron, padding_nm: 1.0}
+simulation: {temperature: 300, production_ns: 100}

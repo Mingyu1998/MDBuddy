@@ -1,0 +1,21 @@
+# Troubleshooting all-atom builds
+
+| Message | What to do |
+|---|---|
+| "the structure has groups that the spec does not mention" | Decide for each one: `ligands` (with SMILES) or `structure.remove`. Look up what it is first; a cofactor may be essential |
+| "the structure has missing loops" | Set `structure.gaps`, see SKILL.md |
+| "mutation ...: residue is X, not Y" | The numbering differs from the PDB file's (often UniProt numbering). Check with the user |
+| "the SMILES has charge ..., but the spec says ..." | One of them is wrong. Ask which protonation state is meant |
+| "the structure has N heavy atoms, the SMILES M" | Atoms are missing in the structure, or it is another molecule |
+| "the stereochemistry in the structure differs from the SMILES" | Take the isomeric SMILES of this very ligand |
+| "gaff2 has no parameters for ..." | Unusual chemistry; it needs quantum-chemical fitting. Do not guess parameters |
+| "tleap could not build the topology" | The lines from tleap name the residue. Common: atoms with unusual names |
+| "overlaps are left in the membrane" | More `membrane.packing_loops` or `membrane.padding_nm` |
+| "the engines do not agree on the energy" | Do not use the files. Report the system as a bug |
+| "this copy of the CHARMM36 force field has the same dihedral line twice" | It was edited. Download the original |
+| "no room for N ions" | Larger `solvent.padding_nm` |
+
+**A run crashes in the first steps.** Look at the minimisation first: the energy must be negative and the largest force small.
+In AMBER, minimise with the CPU programs (`run.sh` does), since `pmemd.cuda` handles overlaps badly.
+
+**tleap or packmol-memgen not found.** `MDBUDDY_AMBER` must be the environment folder that contains `bin/tleap`.

@@ -1,0 +1,9 @@
+# KcsA in an all-atom POPC/POPG bilayer. PROPKA finds Glu71 protonated in all four subunits.
+#   mdbuddy atomistic build examples/kcsa_membrane_aa.yaml
+mdbuddy_atomistic: 1
+name: kcsa_membrane_aa
+system: membrane
+structure: {source: opm, id: 1bl8, termini: capped}
+membrane: {lipids: {POPC: 3, POPG: 1}, padding_nm: 1.5}
+solvent: {salt: KCl}
+simulation: {temperature: 310, production_ns: 100}
