@@ -11,6 +11,7 @@
 | "the rebuilt structure has wrong stereochemistry" | PDBFixer's loop builder made D-amino acids or cis bonds. Model the loop elsewhere (AlphaFold, Modeller, SWISS-MODEL) and give that structure as the input, or use `gaps: cap` |
 | "gaff2 has no parameters for ..." | Unusual chemistry; it needs quantum-chemical fitting. Do not guess parameters |
 | "tleap could not build the topology" | The lines from tleap name the residue. Common: atoms with unusual names |
+| "pairs of atoms are still closer than 1.2 A" | The listed contacts could not be relaxed away. If both atoms are held, the structure itself has the clash; otherwise try more `membrane.packing_loops` |
 | "overlaps are left in the membrane" | More `membrane.packing_loops` or `membrane.padding_nm` |
 | "the engines do not agree on the energy" | Do not use the files. Report the system as a bug |
 | "this copy of the CHARMM36 force field has the same dihedral line twice" | It was edited. Download the original |

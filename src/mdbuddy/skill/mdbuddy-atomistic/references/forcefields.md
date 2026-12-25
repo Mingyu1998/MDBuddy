@@ -49,6 +49,9 @@ or set `MDBUDDY_CHARMM`. In the July 2020 release, the ACE and NME caps do not w
   maps up by atom type, and a plain translation uses one map for all residues, without any warning. MDBuddy gives
   each map its own atom type.
 - **CHARMM36m**: pdb2gmx writes the GROMACS files, which OpenMM reads directly. ParmEd translates them for AMBER.
+- A force field that scales the 1-4 Lennard-Jones energy differently for different torsions, as Lipid21 does, has no
+  equivalent in a GROMACS topology, which carries one factor for the whole file. MDBuddy writes the parameters of every
+  1-4 pair into the topology instead; without that, GROMACS counts those pairs at full strength.
 - Every build then compares the energy of the start structure between the engines, term by term. Bonds and angles,
   dihedrals and correction maps must agree to 0.03 %, nonbonded terms to 0.06 % (the engines use slightly
   different constants for the Coulomb energy).

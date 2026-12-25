@@ -7,6 +7,7 @@ writes AMBER (prmtop, rst7) and GROMACS (top, gro) files, position restraints an
 """
 import copy
 import json
+import math
 import re
 import sys
 import warnings
@@ -31,6 +32,51 @@ if cfg["repartition_masses"]:
 s.save("system.prmtop", overwrite=True)
 s.save("system.rst7", overwrite=True)
 
+def fix_pairs(structure, path):
+    """Write the parameters of every 1-4 pair into the GROMACS topology.
+
+    AMBER scales the 1-4 Lennard-Jones energy per dihedral (1/scnb). GROMACS has one factor for the whole
+    file (fudgeLJ), so when a force field mixes factors, as Lipid21 does, ParmEd writes fudgeLJ = 1 and the
+    pairs keep their full energy: a silent error of thousands of kJ/mol. Each pair therefore gets its own
+    sigma and epsilon here, which GROMACS uses instead of the factor.
+    """
+    text = open(path).read()
+    if re.search(r"^\[ defaults \]\n(?:;.*\n)*\s*\S+\s+\S+\s+\S+\s+1(?:\.0*)?\s", text, re.M) is None:
+        return  # one factor fits the whole file; ParmEd wrote it into [ defaults ]
+    parts = [part for part, _ in structure.split()]
+    chunks = re.split(r"(?m)^(?=\[ moleculetype \])", text)
+    if len(chunks) - 1 != len(parts):
+        sys.exit(f"CONVERT ERROR: {len(chunks) - 1} molecules in the topology, {len(parts)} in the AMBER file")
+    out = [chunks[0]]
+    for part, chunk in zip(parts, chunks[1:]):
+        atoms = re.search(r"^\[ atoms \]\n(.*?)(?=^\[|\Z)", chunk, re.M | re.S)
+        written = sum(1 for l in atoms.group(1).splitlines() if len(l.split(";")[0].split()) >= 7) if atoms else 0
+        if written != len(part.atoms):
+            sys.exit(f"CONVERT ERROR: a molecule has {written} atoms in the topology and {len(part.atoms)} in the AMBER file")
+        pairs = {}
+        for d in part.dihedrals:
+            if not d.ignore_end and d.type is not None:
+                i, j = sorted((d.atom1.idx, d.atom4.idx))
+                a, b = part.atoms[i], part.atoms[j]
+                sigma = (a.sigma + b.sigma) / 20  # Angstrom radii -> nm diameter
+                epsilon = math.sqrt(a.epsilon * b.epsilon) * 4.184 / (d.type.scnb or 1.0)
+                pairs[i + 1, j + 1] = f"{sigma:17.9e}{epsilon:17.9e}"
+        rows, section = [], ""
+        for line in chunk.splitlines():
+            if line.lstrip().startswith("["):
+                section = line.strip()
+            f = line.split(";")[0].split()
+            if section == "[ pairs ]" and len(f) == 3 and f[2] == "1" and f[0].isdigit() and f[1].isdigit():
+                key = tuple(sorted((int(f[0]), int(f[1]))))
+                # a pair that no dihedral of the AMBER file carries has no 1-4 interaction there either
+                line = f"{f[0]:>6} {f[1]:>6}     1" + pairs.pop(key, f"{0.3:17.9e}{0.0:17.9e}")
+            rows.append(line)
+        if pairs:
+            sys.exit(f"CONVERT ERROR: {len(pairs)} 1-4 pairs of the AMBER file are missing from the topology")
+        out.append("\n".join(rows) + "\n")
+    open(path, "w").write("".join(out))
+
+
 n_solute, n_lipid = cfg["solute_atoms"], cfg["lipid_atoms"]
 BACKBONE = ("N", "CA", "C", "O", "P", "C4'", "O3'")
 solute = [a for a in s.atoms[:n_solute] if a.atomic_number > 1]
@@ -51,6 +97,7 @@ if "gromacs" in cfg["engines"]:
             t.name = c.atom3.type = name
             c.atom3.atom_type = t
     s.save("converted.top", overwrite=True)
+    fix_pairs(s, "converted.top")
     s.save("system.gro", overwrite=True, precision=6)
 
     # position restraints, scaled in the mdp files with -DPOSRES_FC_BB=... and so on

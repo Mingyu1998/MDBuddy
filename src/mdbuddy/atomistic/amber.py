@@ -184,27 +184,11 @@ def pack_membrane(spec, cx: Complex, bonds: list, table: list[dict], work: Path,
     except CommandError as exc:
         raise AmberError(f"packmol-memgen failed: {exc}") from exc
     packed = split_packed(work)
-
-    # overlaps that the packing left are removed before anything else is done with the system
-    def check() -> dict:
-        run_script("check_lipids.py", {"lipids": "packed_lipids.pdb", "solute": "solute_h.pdb", "output": "lipids.pdb"}, work,
-                   ("scipy", "numpy"), lock, entry)
-        return json.loads((work / "check_lipids_result.json").read_text())
-    first = check()
-    lines += ["lipids = loadpdb lipids.pdb", "water = loadpdb packed_water.pdb",
-              f"system = combine {{ {' '.join(units)} lipids water }}",
-              "set system box { " + " ".join(map(str, packed["box_A"])) + " }", "saveamberparm system packed.prmtop packed.rst7"]
-    tleap(header(spec, cx) + lines, "packed", work, lock, entry)
-    solute_atoms = sum(l.startswith(("ATOM", "HETATM")) for l in (work / "solute_h.pdb").read_text().splitlines())
-    run_script("relax_membrane.py", {"prmtop": "packed.prmtop", "rst7": "packed.rst7", "solute_atoms": solute_atoms,
-                                     "soft_steps": 300, "steps": 300,
-                                     "files": [["lipids.pdb", "packed_lipids.pdb"], ["packed_water.pdb", "relaxed_water.pdb"]]},
-               work, ("openmm",), lock, entry)
-    (work / "relaxed_water.pdb").replace(work / "packed_water.pdb")
-    second = check()
-    second["removed"] += first["removed"]
-    second["removed_through"] = sorted(first["removed_through"] + second["removed_through"])
-    return {"box_A": packed["box_A"], **second}
+    # lipids that the packing threaded through a ring, or turned into mirror images, are taken out before
+    # anything is built from them
+    run_script("check_lipids.py", {"lipids": "packed_lipids.pdb", "solute": "solute_h.pdb", "output": "lipids.pdb"}, work,
+               ("scipy", "numpy"), lock, entry)
+    return {**packed, **json.loads((work / "check_lipids_result.json").read_text())}
 
 
 def split_packed(work: Path) -> dict:
@@ -258,9 +242,18 @@ def solvate(spec, cx: Complex, bonds: list, table: list[dict], work: Path, ligan
         box.append({"cubic": f"solvatebox system {water} {pad} iso", "rectangular": f"solvatebox system {water} {pad}",
                     "octahedron": f"solvateoct system {water} {pad}"}[shape])
     tleap(header(spec, cx) + lines + box + ["saveamberparm system solvated.prmtop solvated.rst7"], "solvate", work, lock, entry)
+    relaxed = None
+    if packed:
+        # the lipids and water are pushed apart here, in the frame of this topology: tleap moves a system to the
+        # middle of the box it is given, so coordinates written back into the packed files would be moved twice
+        relaxed = "relaxed.npz"
+        run_script("relax_membrane.py", {"prmtop": "solvated.prmtop", "rst7": "solvated.rst7", "output": relaxed,
+                                         "free_residues": sorted(MEMBRANE_RESIDUES | {"WAT"}), "steps": 800},
+                   work, ("openmm", "scipy"), lock, entry)
     cation, anion = SALTS[spec.solvent["salt"]]
-    config = {"prmtop": "solvated.prmtop", "rst7": "solvated.rst7", "seed": spec.seed, "cation": cation, "anion": anion,
-              "concentration": spec.solvent["concentration"], "crystal_waters": len(cx.waters)}
+    config = {"prmtop": "solvated.prmtop", "rst7": "solvated.rst7", "coordinates": relaxed, "seed": spec.seed,
+              "cation": cation, "anion": anion, "concentration": spec.solvent["concentration"],
+              "crystal_waters": len(cx.waters)}
     run_script("place_ions.py", config, work, ("parmed", "scipy"), lock, entry)
     ions = json.loads((work / "ions_result.json").read_text())
 

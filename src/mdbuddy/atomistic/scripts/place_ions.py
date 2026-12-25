@@ -15,6 +15,11 @@ from scipy.spatial import cKDTree
 
 cfg = json.load(open(sys.argv[1]))
 s = parmed.load_file(cfg["prmtop"], cfg["rst7"])
+if cfg.get("coordinates"):  # the relaxed positions, in the same frame as this topology
+    data = np.load(cfg["coordinates"])
+    if len(data["xyz"]) != len(s.atoms):
+        sys.exit(f"IONS ERROR: {len(s.atoms)} atoms in the topology, {len(data['xyz'])} in {cfg['coordinates']}")
+    s.coordinates = data["xyz"]
 xyz = s.coordinates.copy()
 water = [r for r in s.residues if r.name == "WAT"]
 rest = np.array([a.idx for r in s.residues if r.name != "WAT" for a in r.atoms])

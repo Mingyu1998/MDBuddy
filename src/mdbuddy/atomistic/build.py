@@ -110,6 +110,7 @@ def _build(spec, out: Path, lock: Lock, check: bool, log: Callable[[str], None])
         if spec.is_membrane:
             log("    packing lipids and water around the protein (this takes some minutes)")
             packed = amber.pack_membrane(spec, cx, bonds, table, work, ligands, lock, entry)
+            log(f"    {packed['lipids']} lipids packed; pushing the last overlaps apart")
             lipids = report["membrane"] = packed
             for side in ("upper", "lower"):
                 log(f"    {side} leaflet: " + ", ".join(f"{n} {k}" for k, n in sorted(lipids["composition"][side].items())))

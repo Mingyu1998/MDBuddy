@@ -1,10 +1,15 @@
-"""Push overlapping lipids and water apart; the protein, ligands and ions stay where they are.
+"""Push the overlaps out of a freshly packed membrane system, before anything else is done with it.
 
 usage: python relax_membrane.py relax_membrane.json      (written by MDBuddy)
 
-Packing stops before the last overlaps are gone, and two atoms can be almost on top of each other. Normal
-force fields have near-infinite forces there. So first a soft potential that lets atoms pass each other,
-then the real one.
+Packing stops before the last overlaps are gone, and tleap places the solute's hydrogens in an idealised
+position, so a methyl can sit 1 A from the next residue. Normal force fields have near-infinite forces there,
+and a simulation started on such a system blows up in its first steps.
+
+The lipids, the water and the solute's hydrogens are therefore minimised here, with the solute's heavy atoms
+held in place. Water is kept rigid and electrostatics are computed with PME: a water hydrogen carries no
+Lennard-Jones term of its own, so without both it would be pulled into a neighbouring oxygen. The result is
+written as coordinates, in the frame of the topology it was given, and the closest contacts are checked.
 """
 import json
 import sys
@@ -12,89 +17,62 @@ import sys
 import numpy as np
 import openmm as mm
 from openmm import app, unit
+from scipy.spatial import cKDTree
+
+WATER = ("WAT", "HOH")  # ParmEd keeps tleap's name, OpenMM renames it
+CLOSEST = 1.2  # Angstrom: after a successful relaxation no two unbonded atoms are closer than this
 
 cfg = json.load(open(sys.argv[1]))
 crd = app.AmberInpcrdFile(cfg["rst7"])
 top = app.AmberPrmtopFile(cfg["prmtop"], periodicBoxVectors=crd.boxVectors)
-system = top.createSystem(nonbondedMethod=app.CutoffPeriodic, nonbondedCutoff=0.9 * unit.nanometer, constraints=None,
-                          rigidWater=False)
-n_solute = cfg["solute_atoms"]
-for i in range(n_solute):
-    system.setParticleMass(i, 0.0)  # mass 0 = does not move
-normal = next(f for f in system.getForces() if isinstance(f, mm.NonbondedForce))
-soft = mm.CustomNonbondedForce("4*eps*(1/s^2 - 1/s); s=0.5+(r/sig)^6; sig=0.5*(sig1+sig2); eps=sqrt(eps1*eps2)")
-soft.addPerParticleParameter("sig")
-soft.addPerParticleParameter("eps")
-for i in range(normal.getNumParticles()):
-    _, sigma, epsilon = normal.getParticleParameters(i)
-    # polar hydrogens have no size of their own: give them a small one
-    soft.addParticle([max(sigma.value_in_unit(unit.nanometer), 0.1), max(epsilon.value_in_unit(unit.kilojoule_per_mole), 0.05)])
-for i in range(normal.getNumExceptions()):
-    a, b, *_ = normal.getExceptionParameters(i)
-    soft.addExclusion(a, b)
-soft.setNonbondedMethod(soft.CutoffPeriodic)
-soft.setCutoffDistance(0.9)
-system.addForce(soft)
-for f in system.getForces():
-    f.setForceGroup(1 if f is normal else 0)
-normal.setForceGroup(1)
-soft.setForceGroup(2)
+system = top.createSystem(nonbondedMethod=app.PME, nonbondedCutoff=0.9 * unit.nanometer, constraints=None,
+                          rigidWater=True)
+atoms = list(top.topology.atoms())
+free_residues = set(cfg["free_residues"]) - set(WATER)
+water, lipids, hydrogens, held = [], [], [], []
+for r in top.topology.residues():
+    name = r.name.strip()
+    for a in r.atoms():
+        if name in WATER:
+            water.append(a.index)
+        elif name in free_residues:
+            lipids.append(a.index)
+        elif a.element is not None and a.element.symbol == "H":
+            hydrogens.append(a.index)
+        else:
+            held.append(a.index)
+            system.setParticleMass(a.index, 0.0)  # mass 0 = does not move
+if not lipids:
+    sys.exit("RELAX ERROR: no lipid in the system; nothing to relax")
 
 names = [mm.Platform.getPlatform(i).getName() for i in range(mm.Platform.getNumPlatforms())]
-platform = mm.Platform.getPlatformByName("CPU" if "CPU" in names else "Reference")
-positions = crd.positions
-for groups, steps in (({0, 2}, cfg["soft_steps"]), ({0, 1}, cfg["steps"])):
-    integrator = mm.VerletIntegrator(0.001)
-    integrator.setIntegrationForceGroups(groups)
-    context = mm.Context(system, integrator, platform)
-    context.setPositions(positions)
-    energy = lambda: context.getState(getEnergy=True, groups=groups).getPotentialEnergy().value_in_unit(unit.kilojoule_per_mole)
-    before = energy()
-    mm.LocalEnergyMinimizer.minimize(context, 10.0, steps)
-    print(f"{'soft' if 2 in groups else 'real'} potential: energy {before:.4g} -> {energy():.4g} kJ/mol", flush=True)
-    positions = context.getState(getPositions=True).getPositions()
-    final = energy()
-    del context, integrator
-if not np.isfinite(final) or final > 0:
-    sys.exit(f"RELAX ERROR: overlaps are left in the membrane (energy {final:.3g} kJ/mol). Try more packing loops "
-             "(membrane.packing_loops) or more lipid around the protein (membrane.padding_nm)")
+context = mm.Context(system, mm.VerletIntegrator(0.001),
+                     mm.Platform.getPlatformByName("CPU" if "CPU" in names else "Reference"))
+context.setPositions(crd.positions)
+energy = lambda: context.getState(getEnergy=True).getPotentialEnergy().value_in_unit(unit.kilojoule_per_mole)
+before = energy()
+mm.LocalEnergyMinimizer.minimize(context, 10.0, cfg["steps"])
+print(f"energy {before:.4g} -> {energy():.6g} kJ/mol", flush=True)
+print(f"relaxed {len(lipids)} atoms of lipids, {len(water)} of water and {len(hydrogens)} hydrogens of the solute; "
+      f"{len(held)} heavy atoms were held in place")
 
-xyz = np.array(positions.value_in_unit(unit.angstrom))
-start = np.array(crd.positions.value_in_unit(unit.angstrom))
-
-
-def frame_shift(source, residue):
-    """tleap moves the system to the middle of the box, so the topology is in another frame than the files it was
-    built from. The shift is the same for every atom; it is taken from the first atom of the file, by its name."""
-    at = {a.name: a.index for a in residue.atoms()}
-    for line in open(source):
-        if line.startswith(("ATOM", "HETATM")):
-            name = line[12:16].strip()
-            if name not in at:
-                sys.exit(f"RELAX ERROR: {source} starts with atom {name}, which {residue.name} does not have")
-            return start[at[name]] - np.array([float(line[30 + 8 * k:38 + 8 * k]) for k in range(3)])
-    sys.exit(f"RELAX ERROR: {source} has no atoms")
-
-# tleap may put the atoms of a residue in another order than the file, so match them by name
-residues = [r for r in top.topology.residues() if next(r.atoms()).index >= n_solute]
-number, last, at = -1, None, {}
-for source, target in cfg["files"]:  # the same files with the new coordinates
-    out = []
-    shift = frame_shift(source, residues[number + 1])
-    for line in open(source):
-        if line.startswith(("ATOM", "HETATM")):
-            this = (source, line[17:20], line[22:27])
-            if this != last:
-                number, last = number + 1, this
-                at = {a.name: a.index for a in residues[number].atoms()}
-                water = {"WAT", "HOH"}  # OpenMM renames it
-                if residues[number].name.strip() != line[17:20].strip() and not {residues[number].name, line[17:20]} <= water:
-                    sys.exit(f"RELAX ERROR: residue {number + 1} is {line[17:20]} in {source}, {residues[number].name} in tleap")
-            x, y, z = xyz[at[line[12:16].strip()]] - shift
-            line = f"{line[:30]}{x:8.3f}{y:8.3f}{z:8.3f}{line[54:]}"
-        else:
-            last = None
-        out.append(line)
-    open(target, "w").writelines(out)
-if number + 1 != len(residues):
-    sys.exit(f"RELAX ERROR: {number + 1} residues in the files, {len(residues)} in the topology")
+xyz = np.array(context.getState(getPositions=True).getPositions().value_in_unit(unit.angstrom))
+np.savez(cfg["output"], xyz=xyz, box=np.array(crd.boxVectors.value_in_unit(unit.angstrom)))
+box = np.array([v[i] for i, v in enumerate(crd.boxVectors.value_in_unit(unit.angstrom))])
+bonded = {frozenset((b[0].index, b[1].index)) for b in top.topology.bonds()}
+kept = set(held)
+close = []
+for i, j in cKDTree(xyz % box, boxsize=box).query_pairs(CLOSEST):
+    if frozenset((i, j)) in bonded or atoms[i].residue.index == atoms[j].residue.index:
+        continue
+    d = xyz[i] - xyz[j]
+    d -= box * np.round(d / box)
+    where = lambda a: f"{a.residue.name.strip()}{a.residue.id}:{a.name}" + ("" if a.index in kept else " (free)")
+    close.append((float(np.linalg.norm(d)), f"{np.linalg.norm(d):.2f} A  {where(atoms[i])} - {where(atoms[j])}"))
+if close:
+    for _, line in sorted(close)[:12]:
+        print("  " + line)
+    sys.exit(f"RELAX ERROR: {len(close)} pairs of atoms are still closer than {CLOSEST} A, the worst ones listed above. "
+             "Try more packing loops (membrane.packing_loops), more lipid around the protein (membrane.padding_nm), "
+             "or more minimisation steps")
+print(f"no two unbonded atoms are closer than {CLOSEST} A")
