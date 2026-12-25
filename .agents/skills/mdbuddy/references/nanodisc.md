@@ -69,6 +69,6 @@ and the protein's tilt relative to the disc. "Left the disc" usually means too m
 
 Lipids in a disc are not a small bilayer: the ones next to the belt are thinner and less ordered than those in the
 centre (Bengtsen et al. 2020; Stepien et al. 2020, doi:10.1016/j.bbamem.2020.183420). To see what the disc does to
-a protein, run the same spec with `membrane.type: bilayer` as well.
+a protein, compare it with a bilayer: `compare.md`, example `examples/compare_disc_vs_bilayer_m3.yaml`.
 
 Not available yet: polymer discs (SMALP), circularised belts, `cg_proteins` or self-assembly in a disc.

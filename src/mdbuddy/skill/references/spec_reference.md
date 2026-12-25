@@ -7,7 +7,8 @@ spec.yaml` prints the fully resolved spec. The same content is saved as
 ```yaml
 mdbuddy: 1                 # spec format version
 name: kcsa_popc_m3         # letters, digits, _ - . ; also the default output folder
-seed: 2026                 # COBY placement and gen-seed for velocities
+seed: 2026                 # rebuilt atoms, COBY placement and gen-seed for velocities
+replica: 0                 # added to the seed for placement and velocities only: same protein, new replica
 output_dir: null           # default: ./<name> next to the spec
 
 protein:

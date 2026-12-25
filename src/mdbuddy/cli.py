@@ -251,6 +251,41 @@ def cmd_analyse(args) -> int:
     return 3 if res["warnings"] else 0
 
 
+def cmd_compare(args) -> int:
+    from . import analyse, compare, study as study_mod
+    try:
+        study = study_mod.load(args.study)
+        if args.action == "check":
+            res = {"study": study.name, "path": str(study.path), "reference": study.reference,
+                   "runs": [{"run": r.label, "path": str(r.path)} for r in study.runs]}
+            text = (f"{study.name}: {len(study.variants)} variants x {study.replicas} replicas = {len(study.runs)} systems "
+                    f"in {study.path}\n" + "\n".join(f"  {v}{' (reference)' if v == study.reference else ''}: "
+                                                    f"{json.dumps(c) if c else 'the base spec'}"
+                                                    for v, c in study.changes.items()))
+        elif args.action == "build":
+            res = study_mod.build(study, force=args.force, grompp_check=not args.no_grompp,
+                                  log=(lambda m: print(m, file=sys.stderr)) if args.json else print)
+            text = (f"\nDone. Run everything: {study.path / 'run_all.sh'}, or on SLURM edit and submit submit_all.sh there.\n"
+                    f"Then: mdbuddy compare report {args.study}")
+        elif args.action == "status":
+            res = study_mod.status(study)
+            text = "\n".join(f"{r['run']:<28} {r['state']}" for r in res)
+        else:
+            res = compare.report(study, discard=args.discard)
+            paths = compare.write(study, res)
+            text = compare.markdown(res) + "\nWritten: " + ", ".join(str(p) for p in paths)
+            res = {k: v if k != "runs" else [{a: b for a, b in run.items() if a != "residues"} for run in v]
+                   for k, v in res.items()} | {"files": [str(p) for p in paths]}
+    except (study_mod.StudyError, compare.CompareError, analyse.AnalysisError) as exc:
+        print(exc, file=sys.stderr)
+        return 1 if args.action in ("check", "status", "report") else 2
+    except OSError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print(json.dumps(res, indent=2) if args.json else text)
+    return 0
+
+
 SKILL_DIRS = {
     # agent: (user-level, project-level) skill directories (Agent Skills / SKILL.md format)
     "claude": ("~/.claude/skills", ".claude/skills"),
@@ -376,6 +411,19 @@ def main(argv=None) -> int:
     p.add_argument("--traj", help="trajectory (default: the last step*.xtc in gromacs/)")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_analyse)
+
+    p = sub.add_parser("compare", help="one protein in several conditions with replicas: build, follow, compare")
+    p.add_argument("action", choices=("check", "build", "status", "report"),
+                   help="check: read the study file; build: build every system; status: how far the runs are; "
+                        "report: compare the finished runs")
+    p.add_argument("study", help="study file (base spec, variants, replicas)")
+    p.add_argument("--force", action="store_true", help="build: rebuild systems whose settings changed, deleting "
+                                                        "their trajectories")
+    p.add_argument("--no-grompp", action="store_true", help="build: skip the gmx grompp check")
+    p.add_argument("--discard", type=float, default=0.25, help="report: part of each trajectory left out as "
+                                                               "equilibration (default 0.25)")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_compare)
 
     p = sub.add_parser("skill", help="install the MDBuddy agent skill (SKILL.md) for an AI coding agent")
     p.add_argument("action", choices=("install",))

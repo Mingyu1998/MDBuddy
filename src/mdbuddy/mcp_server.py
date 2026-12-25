@@ -167,6 +167,24 @@ def t_analyse(build_dir: str, trajectory: str = ""):
     return analyse.analyse(Path(build_dir), Path(trajectory) if trajectory else None)
 
 
+def t_compare(action: str, study_path: str, force: bool = False, discard: float = 0.25):
+    from . import compare, study as study_mod
+    log: list[str] = []
+    try:
+        s = study_mod.load(study_path)
+        if action == "check":
+            return {"ok": True, "path": str(s.path), "reference": s.reference, "changes": s.changes,
+                    "runs": [r.label for r in s.runs]}
+        if action == "build":
+            return {"ok": True, "runs": study_mod.build(s, force=force, log=log.append), "log": log, "path": str(s.path)}
+        if action == "status":
+            return {"ok": True, "runs": study_mod.status(s)}
+        r = compare.report(s, discard=discard)
+        return {"ok": True, "report": compare.markdown(r), "files": [str(p) for p in compare.write(s, r)]}
+    except (study_mod.StudyError, compare.CompareError) as exc:
+        return {"ok": False, "error": str(exc), "log": log}
+
+
 _STAGES = ["fetch", "clean", "orient", "forcefield", "martinize", "membrane", "gromacs", "check"]
 TOOLS: dict[str, tuple[Callable, str, dict, bool]] = {
     # name: (function, description, input schema, read_only)
@@ -210,6 +228,14 @@ TOOLS: dict[str, tuple[Callable, str, dict, bool]] = {
                            "protein span it, and the orientation spec for a clean COBY rebuild.",
                            _schema({"build_dir": {"type": "string"}, "gro": {"type": "string"}},
                                    ["build_dir"]), False),
+    "compare": (t_compare, "Compare one protein in several conditions (membranes, nanodisc or bilayer, force fields, "
+                "...) with replicas. check: read the study file; build: build all systems (minutes per system); status: "
+                "how far the runs are; report: differences with confidence intervals. Report 'not resolved' as such.",
+                _schema({"action": {"type": "string", "enum": ["check", "build", "status", "report"]},
+                         "study_path": {"type": "string"},
+                         "force": {"type": "boolean", "description": "build: rebuild changed systems, deleting trajectories"},
+                         "discard": {"type": "number", "description": "report: part of each run left out (default 0.25)"}},
+                        ["action", "study_path"]), False),
     "analyse": (t_analyse, "After a simulation: is the system stable? Box, area per lipid, bilayer thickness, "
                 "protein tilt/depth/RMSD, and warnings. Relay every warning to the user.",
                 _schema({"build_dir": {"type": "string"},

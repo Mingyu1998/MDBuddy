@@ -32,6 +32,7 @@ REBUILD_DIR = "rebuild"  # output_dir of spec.resolved.yaml, relative to the bui
 # here counts as "fetch" (nothing can be reused), and a test checks that none is missing.
 FIRST_STAGE = {
     "name": "membrane",
+    "replica": "membrane",
     "seed": "clean",  # PDBFixer; only from the membrane stage on if nothing was rebuilt
     "protein.source": "fetch", "protein.id": "fetch", "protein.path": "fetch",
     "protein.chains": "clean", "protein.keep_hetatm": "clean", "protein.repair": "clean",
@@ -233,18 +234,8 @@ def first_stage(key: str, repaired: bool = True) -> Optional[str]:
     return None
 
 
-def check_resume(out: Path, lock_data: Optional[dict], spec, files: list[InputFile], from_stage: str,
-                 stages: tuple, repaired: bool) -> None:
-    """Raise unless the finished stages before ``from_stage`` are what this spec would produce."""
-    if lock_data is None:
-        raise WorkspaceError(f"nothing to resume: {out} has no {LOCK}. Build without --from first.")
-    start = stages.index(from_stage)
-    done = {s["stage"] for s in lock_data["stages"] if s.get("finished")}
-    unfinished = [s for s in stages[:start] if s not in done]
-    if unfinished:
-        raise WorkspaceError(f"cannot resume from {from_stage}: stage {unfinished[0]} has not finished. "
-                             f"Use --from {unfinished[0]}.")
-
+def changed_settings(lock_data: dict, spec, files: list[InputFile], repaired: bool, stages: tuple) -> dict[str, str]:
+    """What differs from the build that ``lock_data`` describes: {setting or file: first stage that uses it}."""
     changed: dict[str, str] = {}
     old, new = _flatten(lock_data.get("spec") or {}), _flatten(spec.data)
     # compare as JSON, which is how the lock stored the old values
@@ -262,7 +253,22 @@ def check_resume(out: Path, lock_data: Optional[dict], spec, files: list[InputFi
         known = before.get((f.key, str(f.source)), before.get((f.key, f.copy), f.sha256))
         if known != f.sha256:
             changed[f"{f.key} (contents of {f.source.name})"] = first_stage(f.key) or stages[0]
+    return changed
 
+
+def check_resume(out: Path, lock_data: Optional[dict], spec, files: list[InputFile], from_stage: str,
+                 stages: tuple, repaired: bool) -> None:
+    """Raise unless the finished stages before ``from_stage`` are what this spec would produce."""
+    if lock_data is None:
+        raise WorkspaceError(f"nothing to resume: {out} has no {LOCK}. Build without --from first.")
+    start = stages.index(from_stage)
+    done = {s["stage"] for s in lock_data["stages"] if s.get("finished")}
+    unfinished = [s for s in stages[:start] if s not in done]
+    if unfinished:
+        raise WorkspaceError(f"cannot resume from {from_stage}: stage {unfinished[0]} has not finished. "
+                             f"Use --from {unfinished[0]}.")
+
+    changed = changed_settings(lock_data, spec, files, repaired, stages)
     stale = {k: s for k, s in changed.items() if stages.index(s) < start}
     if stale:
         earliest = min(stale.values(), key=stages.index)

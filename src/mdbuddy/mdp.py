@@ -271,7 +271,7 @@ def render(stage: Stage, spec, posres_enabled: bool, flexible_available: bool = 
             lines += _block("Velocities", [
                 ("gen-vel", "yes", "new velocities after minimisation"),
                 ("gen-temp", f"{temp:g}"),
-                ("gen-seed", spec.seed, "fixed seed from the spec (reproducible)"),
+                ("gen-seed", spec.run_seed, "fixed seed from the spec (reproducible)"),
                 ("continuation", "no"),
             ])
         else:

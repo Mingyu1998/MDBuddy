@@ -1,0 +1,13 @@
+# A comparison study: what does a nanodisc do to bacteriorhodopsin?
+#   mdbuddy compare build compare_disc_vs_bilayer_m3.yaml     builds 6 systems in br_disc/
+#   br_disc/run_all.sh  (or edit br_disc/submit_all.sh and sbatch it)
+#   mdbuddy compare report compare_disc_vs_bilayer_m3.yaml
+name: br_disc
+replicas: 3                # same protein model, different lipid placement and velocities
+base:                      # an ordinary spec, or the name of a spec file
+  protein: {source: opm, id: 1c3w, chains: [A]}
+  membrane: {lipids: {POPC: 3, POPG: 1}}
+  simulation: {temperature: 310, production_ns: 1000}
+variants:                  # only what differs from the base; the first one is the reference
+  bilayer: {}
+  nanodisc: {membrane.type: nanodisc, nanodisc.belt: MSP1D1}

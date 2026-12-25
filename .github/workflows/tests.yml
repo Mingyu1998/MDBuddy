@@ -74,3 +74,21 @@ jobs:
             examples/${{ matrix.example }}/**/*.log
             examples/${{ matrix.example }}/mdbuddy.lock.json
           include-hidden-files: true
+
+  study:  # a comparison study with the real tools: two variants, three replicas each
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y gromacs
+      - run: pip install -e ".[build]"
+      - run: mdbuddy compare build examples/compare_disc_vs_bilayer_m3.yaml
+      - run: mdbuddy compare status examples/compare_disc_vs_bilayer_m3.yaml
+      - name: replicas share the protein model and differ otherwise
+        run: |
+          cd examples/br_disc/nanodisc
+          cmp r1/02_cg/cg.pdb r3/02_cg/cg.pdb
+          ! cmp -s r1/gromacs/step5_input.gro r3/gromacs/step5_input.gro

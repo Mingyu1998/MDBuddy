@@ -81,6 +81,27 @@ disc with lipids and checks that all of them ended up inside. Sizes and lipid nu
 MSP1D1 disc gets 78 POPC per leaflet (80 DMPC measured). Details, belt geometry and limits:
 [`skills/mdbuddy/references/nanodisc.md`](skills/mdbuddy/references/nanodisc.md).
 
+## Comparing conditions
+
+```yaml
+name: br_disc
+replicas: 3
+base: br.yaml                 # an ordinary spec
+variants:                     # only what differs
+  bilayer: {}
+  nanodisc: {membrane.type: nanodisc}
+```
+
+```bash
+mdbuddy compare build study.yaml      # 2 x 3 systems; replicas share the protein model exactly
+br_disc/run_all.sh                    # or sbatch br_disc/submit_all.sh (SLURM array, restartable)
+mdbuddy compare report study.yaml
+```
+
+The report compares bilayer thickness near the protein, tilt, RMSD, fluctuations and lipid contacts, with 95 %
+confidence intervals over the replicas, and says when the runs cannot resolve a difference. Details:
+[`skills/mdbuddy/references/compare.md`](skills/mdbuddy/references/compare.md).
+
 ## Ions, ligands and modified residues
 
 Selenomethionine is built as methionine. Everything else that is not protein is removed and listed in the
@@ -218,7 +239,7 @@ minimisation and the first NPT stage in GROMACS.
 
 ## Status
 
-v0.5.0. Tested end-to-end with the real tools (martinize2 0.15.0, COBY 1.0.15, PDBFixer/OpenMM 8)
+v0.6.0. Tested end-to-end with the real tools (martinize2 0.15.0, COBY 1.0.15, PDBFixer/OpenMM 8)
 and, for everything below, with **GROMACS 2021.4**: `gmx grompp -maxwarn 0` plus minimisation and
 at least the first NPT stage, run and checked.
 
