@@ -203,7 +203,7 @@ def write_script(spec, work: Path, cg_pdb: Optional[Path], molecules, itp_files:
         extra = files.string(coby["membrane_args"])
         membranes = [membrane_arg(spec, f"{nanodisc.membrane_options(disc)} {extra}".strip() if disc else extra)]
     kwargs = {
-        "randseed": spec.seed,
+        "randseed": spec.run_seed,
         "box": box,
         "box_type": spec.membrane["box_type"],
         "params": spec.ff_info["coby_params"],
@@ -362,7 +362,7 @@ def write_selfassembly_script(spec, work: Path, cg_pdb: Path, molecules, itp_fil
     rel = lambda p: Path(_relpath(p, work)).as_posix()
     moltypes = " ".join(f"moleculetypes:{name}:{count}" for name, count in molecules)
     script = SA_SCRIPT.format(
-        seed=spec.seed, itps=[f"include:{rel(p)}" for p in itp_files],
+        seed=spec.run_seed, itps=[f"include:{rel(p)}" for p in itp_files],
         lipids=[(n, lipids.coby_params(n, lib) if lipids.lookup(n, lib) else spec.ff_info["coby_params"], c)
                 for n, c in layout["lipid_counts"].items()],
         box=layout["box_nm"], params=spec.ff_info["coby_params"],

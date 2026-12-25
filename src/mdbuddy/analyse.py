@@ -23,6 +23,7 @@ DRIFT = 0.02  # relative change of the area between the third and the last quart
 TILT_DEG = 20.0
 DEPTH_NM = 1.0
 RMSD_NM = 0.6
+NEAR_NM = 1.5  # lipids this close to the protein count for the thickness near it
 BELT_CHANGE = 0.08  # relative change of a nanodisc's belt radius
 SHRINK = 0.07  # loss of box area since the end of the first quarter: buckling or gel formation
 
@@ -46,8 +47,8 @@ def _several_membranes(spec) -> bool:
     return len(heights) > 1
 
 
-def _frames(traj: Path, atoms):
-    """(times in ps, xyz of the chosen atoms, box lengths) of at most MAX_FRAMES evenly spaced frames."""
+def iter_frames(traj: Path, atoms):
+    """(time in ps, xyz of the chosen atoms, box lengths) of at most MAX_FRAMES evenly spaced frames."""
     import numpy as np
     try:
         import mdtraj
@@ -56,15 +57,30 @@ def _frames(traj: Path, atoms):
     with mdtraj.open(str(traj)) as fh:
         n = len(fh)
     stride = max(1, math.ceil(n / MAX_FRAMES))
-    t, x, box = [], [], []
     with mdtraj.open(str(traj)) as fh:
         for i in range(0, n, stride):
             fh.seek(i)
             xyz, time, _, vectors = fh.read(n_frames=1, atom_indices=atoms)
-            x.append(xyz[0].astype(float))
-            t.append(float(time[0]))
-            box.append(np.diag(vectors[0]).astype(float))
-    return np.array(t), x, np.array(box)
+            yield float(time[0]), xyz[0].astype(float), np.diag(vectors[0]).astype(float)
+
+
+def _frames(traj: Path, atoms):
+    import numpy as np
+    t, x, box = zip(*iter_frames(traj, atoms))
+    return np.array(t), list(x), np.array(box)
+
+
+def _thickness_near(heads_xy, dz, protein_xy, box_xy=None) -> Optional[float]:
+    """Bilayer thickness from the lipids within NEAR_NM (in the membrane plane) of the protein."""
+    import numpy as np
+    if not len(protein_xy) or len(heads_xy) * len(protein_xy) > 2e7:
+        return None
+    d = heads_xy[:, None] - protein_xy[None]
+    if box_xy is not None:
+        d -= box_xy * np.round(d / box_xy)
+    near = (d ** 2).sum(axis=2).min(axis=1) < NEAR_NM ** 2
+    up, lo = dz[near & (dz > 0)], dz[near & (dz < 0)]
+    return float(up.mean() - lo.mean()) if len(up) > 2 and len(lo) > 2 else None
 
 
 def _hull_area(points) -> float:
@@ -81,7 +97,8 @@ def _round(v, n=3):
     return None if v is None else round(float(v), n)
 
 
-def analyse(build: Path, traj: Optional[Path] = None) -> dict:
+def analyse(build: Path, traj: Optional[Path] = None, series: bool = False) -> dict:
+    """``series``: also return the values of every frame (for `mdbuddy compare`)."""
     import numpy as np
     build = Path(build)
     gmx = build / "gromacs"
@@ -131,7 +148,8 @@ def analyse(build: Path, traj: Optional[Path] = None) -> dict:
                         "mdp_parameters.md) or a gel phase (temperature too low for the lipids)")
     if spec.is_nanodisc:
         belts = {m[0] for m in state.get("cg_molecules", [])}
-        return _analyse_disc(result, warnings, info, belts, molecules_of, heads, start_atoms, x, box, q)
+        return _analyse_disc(result, warnings, info, belts, molecules_of, heads, start_atoms, x, box, q,
+                             t if series else None)
     if _several_membranes(spec):
         result["note"] = "several membranes: only the box was analysed"
         return result | {"warnings": warnings}
@@ -158,7 +176,7 @@ def analyse(build: Path, traj: Optional[Path] = None) -> dict:
         c, _ = midplane(start[heads][:, 2], L0[2])
         ref_depth = reference[:, 2].mean() - c
         ref_depth -= L0[2] * round(ref_depth / L0[2])
-    thick, apl, tilt, depth, rmsd, leaflets = [], [], [], [], [], []
+    thick, near, apl, tilt, depth, rmsd, leaflets = [], [], [], [], [], [], []
     for xyz, L in zip(x, box):
         c, d = midplane(xyz[nb:, 2], L[2])
         up, lo = d[d > 0], d[d < 0]
@@ -181,6 +199,8 @@ def analyse(build: Path, traj: Optional[Path] = None) -> dict:
             dz -= L[2] * np.round(dz / L[2])
             in_membrane = np.abs(dz) < 1.5
             inside = sum(_hull_area(p[m][in_membrane[m]][:, :2]) for m in molecules)
+            if series:
+                near.append(_thickness_near(xyz[nb:, :2], d, p[in_membrane][:, :2], L[:2]))
         apl.append((L[0] * L[1] - inside) / (len(xyz[nb:]) / 2))
 
     result["lipids_per_leaflet"] = list(leaflets[-1])
@@ -202,11 +222,14 @@ def analyse(build: Path, traj: Optional[Path] = None) -> dict:
             warnings.append(f"backbone RMSD to the start is {p['backbone_rmsd_nm']:g} nm: " + (
                 "check the elastic network or Go model" if one else
                 "with several proteins this includes their motion relative to each other"))
+    if series:
+        result["series"] = {"time_ns": t / 1000, "thickness_nm": thick, "thickness_near_nm": near,
+                            "area_per_lipid_nm2": apl, "tilt_deg": tilt, "backbone_rmsd_nm": rmsd}
     return result | {"warnings": warnings}
 
 
 def _analyse_disc(result: dict, warnings: list[str], info, belts: set[str], bb_types: list[str], heads: list[int],
-                  start_atoms, x, box, q: int) -> dict:
+                  start_atoms, x, box, q: int, times=None) -> dict:
     """The same questions in the frame of the disc, which tumbles: x holds backbone beads, then head groups."""
     import numpy as np
     nb = len(bb_types)
@@ -217,7 +240,7 @@ def _analyse_disc(result: dict, warnings: list[str], info, belts: set[str], bb_t
     ref = start - start[:nb][belt].mean(axis=0)
     ref_belt, ref_prot, up0 = ref[:nb][belt], ref[:nb][~belt], ref[nb:, 2] > 0
     radius0 = float(np.median(np.hypot(ref_belt[:, 0], ref_belt[:, 1])))
-    radius, thick, escaped, flipped, tilt, offset, rmsd = [], [], [], [], [], [], []
+    radius, thick, near, escaped, flipped, tilt, offset, rmsd = [], [], [], [], [], [], [], []
     for xyz, L in zip(x, box):
         b = xyz[:nb][belt]
         angle = 2 * math.pi * b / L
@@ -245,6 +268,8 @@ def _analyse_disc(result: dict, warnings: list[str], info, belts: set[str], bb_t
             Rp, shift = _kabsch(ref_prot, p)
             tilt.append(math.degrees(math.acos(max(-1.0, min(1.0, Rp[2, 2])))))
             offset.append(float(np.hypot(*p.mean(axis=0)[:2])))
+            if times is not None:
+                near.append(_thickness_near(h[~out, :2], h[~out, 2], p[np.abs(p[:, 2]) < 1.5][:, :2]))
             rmsd.append(math.sqrt((((ref_prot @ Rp.T + shift) - p) ** 2).sum(axis=1).mean()))
     result.pop("area_drift")
     result["nanodisc"] = {"belt_radius_nm": _round(np.mean(radius[-q:]), 2), "belt_radius_start_nm": _round(radius0, 2),
@@ -264,6 +289,9 @@ def _analyse_disc(result: dict, warnings: list[str], info, belts: set[str], bb_t
         if result["protein"]["backbone_rmsd_nm"] > RMSD_NM:
             warnings.append(f"backbone RMSD to the start is {result['protein']['backbone_rmsd_nm']:g} nm: check the "
                             "elastic network or Go model")
+    if times is not None:
+        result["series"] = {"time_ns": times / 1000, "thickness_nm": thick, "thickness_near_nm": near,
+                            "belt_radius_nm": radius, "tilt_deg": tilt, "backbone_rmsd_nm": rmsd}
     return result | {"warnings": warnings}
 
 

@@ -1,6 +1,6 @@
 ---
 name: mdbuddy
-description: Build Martini coarse-grained membrane-protein systems for GROMACS, a reproducible replacement for CHARMM-GUI Martini Maker. Use when the user wants to set up, build or prepare a coarse-grained (Martini 2.2 / Martini 3) simulation of a membrane protein from a PDB ID, OPM entry or PDB file; place a protein without OPM data in a membrane (hydrophobic guess, manual placement, or lipid self-assembly); embed a protein in a lipid bilayer or a nanodisc; insert pre-coarse-grained proteins or protein islands as arranged; build large or multi-membrane patches (e.g. a bacterial cell envelope) or tune lipid density with COBY; translate lipid names between Martini versions; run martinize2 or COBY; or get topology, itp, mdp and run files for GROMACS.
+description: Build Martini coarse-grained membrane-protein systems for GROMACS, a reproducible replacement for CHARMM-GUI Martini Maker. Use when the user wants to set up, build or prepare a coarse-grained (Martini 2.2 / Martini 3) simulation of a membrane protein from a PDB ID, OPM entry or PDB file; place a protein without OPM data in a membrane (hydrophobic guess, manual placement, or lipid self-assembly); embed a protein in a lipid bilayer or a nanodisc; insert pre-coarse-grained proteins or protein islands as arranged; build large or multi-membrane patches (e.g. a bacterial cell envelope) or tune lipid density with COBY; compare one protein in several membranes or conditions with replicas; translate lipid names between Martini versions; run martinize2 or COBY; or get topology, itp, mdp and run files for GROMACS.
 ---
 
 # MDBuddy: Martini membrane-protein builder
@@ -187,6 +187,17 @@ Finish with:
 5. `CITATIONS.md`: remind them to cite Martini, martinize2, COBY, OPM and, when used, OpenMM/PDBFixer,
    the hydrophobicity scale or the self-assembly method.
 6. Anything you were unsure about (gaps, orientation, DSSP version, unpinned files).
+
+## Comparing conditions
+
+When the user asks how something changes (nanodisc or bilayer, with or without cholesterol, two force fields,
+...), do not build single systems: use `mdbuddy compare` (MCP: `compare`). Read `references/compare.md`.
+1. Agree on the base system, the variants (change one thing per variant), the reference and the replicas
+   (default 3). Say what it costs: variants x replicas x production length.
+2. Write the study file, `mdbuddy compare check`, show it, then `mdbuddy compare build`.
+3. The user runs `run_all.sh` or `submit_all.sh`; `mdbuddy compare status` shows how far it is.
+4. `mdbuddy compare report`. Give the resolved differences with their intervals, and say plainly which ones
+   are not resolved: that means these runs cannot tell, not that nothing changed. Relay all notes.
 
 ## After the run
 

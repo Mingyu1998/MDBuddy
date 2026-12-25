@@ -16,7 +16,8 @@ from typing import Any
 INF = float("inf")
 # key: (lowest, highest, hint). None is accepted where the default is None.
 NUMBERS: dict[str, tuple[float, float, str]] = {
-    "seed": (0, 2**31 - 1, ""),
+    "seed": (0, 2**31 - 100001, ""),
+    "replica": (0, 100000, ""),
     "protein.membrane_center_z": (-1000, 1000, "Angstrom"),
     "protein.manual.shift_z": (-1000, 1000, "Angstrom"),
     "coarse_grain.elastic.force": (1, 1e5, "kJ/mol/nm^2"),
@@ -46,7 +47,7 @@ NUMBERS: dict[str, tuple[float, float, str]] = {
     "simulation.output_ps": (0.001, 1e7, "ps"),
     "simulation.gromacs_maxwarn": (0, 1e6, ""),
 }
-INTEGERS = {"seed", "nanodisc.lipids_per_leaflet", "coarse_grain.go.res_dist", "coarse_grain.maxwarn", "simulation.gromacs_maxwarn"}
+INTEGERS = {"seed", "replica", "nanodisc.lipids_per_leaflet", "coarse_grain.go.res_dist", "coarse_grain.maxwarn", "simulation.gromacs_maxwarn"}
 BOOLEANS = {"self_assembly.restrain_protein"}
 STRINGS = {"name", "output_dir", "protein.path", "coarse_grain.dssp", "coarse_grain.molecule_name",
            "coby.membrane_args", "coby.protein_args", "coby.solvation_args", "solvent.water", "solvent.cation",

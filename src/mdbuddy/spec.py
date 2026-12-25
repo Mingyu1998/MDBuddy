@@ -53,6 +53,7 @@ DEFAULTS: dict[str, Any] = {
     "mdbuddy": SPEC_VERSION,
     "name": None,
     "seed": 2026,
+    "replica": 0,  # added to the seed for lipid placement and velocities; the protein stays the same
     "output_dir": None,
     "protein": {
         "source": "opm",
@@ -230,6 +231,11 @@ class Spec:
     @property
     def seed(self) -> int:
         return int(self.data["seed"])
+
+    @property
+    def run_seed(self) -> int:
+        """Seed of everything that should differ between replicas: COBY and the initial velocities."""
+        return self.seed + int(self.data["replica"])
 
     def leaflets(self) -> dict[str, dict[str, float]]:
         m = self.membrane
@@ -475,6 +481,8 @@ def from_dict(user: dict, source_path: Optional[Path] = None) -> Spec:
     problems: list[str] = []
     if not isinstance(user, dict):
         raise SpecError(["spec must be a YAML mapping"])
+    if "variants" in user:
+        raise SpecError(["this is a study file, not a spec: use `mdbuddy compare check|build|status|report`"])
     version = user.get("mdbuddy", SPEC_VERSION)
     if version != SPEC_VERSION:
         problems.append(f"unsupported spec version mdbuddy: {version} (expected {SPEC_VERSION})")
