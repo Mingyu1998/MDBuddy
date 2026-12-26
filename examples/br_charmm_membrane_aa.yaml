@@ -1,0 +1,16 @@
+# Bacteriorhodopsin in a CHARMM36m POPC bilayer, from the oriented OPM entry. The retinal is bound to
+# Lys216 and MDBuddy cannot parametrise a covalent ligand, so it is left out here.
+# The GROMACS files of the CHARMM36 port are a separate download; point forcefield.charmm_dir
+# (or MDBUDDY_CHARMM) at the charmm36-....ff folder.
+#   mdbuddy atomistic build examples/br_charmm_membrane_aa.yaml
+mdbuddy_atomistic: 1
+name: br_charmm_membrane_aa
+system: membrane
+structure:
+  source: opm
+  id: 1c3w
+  remove: [RET, LI1, SQU]   # retinal, and the lipids of the crystal
+  gaps: cap                 # residues 157-161 were not resolved
+forcefield: {protein: charmm36m}
+membrane: {lipids: {POPC: 1}, padding_nm: 1.5}
+simulation: {temperature: 310, production_ns: 100}

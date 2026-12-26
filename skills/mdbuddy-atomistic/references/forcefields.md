@@ -44,6 +44,10 @@ Both families build bilayers, each with its own lipids, so a composition does no
 `mdbuddy atomistic validate` names what a force field does not have. POPC, POPE, POPG, DOPC and cholesterol
 work in both.
 
+A CHARMM36 system runs more slowly in OpenMM on a processor than an AMBER one of the same size, because
+the force field's NBFIX corrections turn the whole Lennard-Jones term into a tabulated custom force. On a
+graphics card the difference is small. GROMACS and AMBER are not affected.
+
 ## How a CHARMM membrane is built
 
 GROMACS' pdb2gmx writes the topology of one copy of each lipid from the force field's residues, and every

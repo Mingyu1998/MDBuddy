@@ -1,5 +1,5 @@
-# KcsA in a CHARMM36m POPC/cholesterol bilayer. The GROMACS files of the CHARMM36 port are a separate
-# download; point forcefield.charmm_dir (or MDBUDDY_CHARMM) at the charmm36-....ff folder.
+# KcsA in a CHARMM36m POPC/cholesterol bilayer: the same system as kcsa_membrane_aa.yaml, with the other
+# force field. Bigger than br_charmm_membrane_aa.yaml, which is the one CI builds.
 #   mdbuddy atomistic build examples/kcsa_charmm_membrane_aa.yaml
 mdbuddy_atomistic: 1
 name: kcsa_charmm_membrane_aa
