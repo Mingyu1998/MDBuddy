@@ -31,6 +31,30 @@ about 30 % more. TIP3P water moves about twice as fast as real water, so diffusi
 
 MDBuddy writes these for every engine. OpenMM has no force switch of its own; `openmm_system.py` adds it.
 
+## Lipids
+
+Both families build bilayers, each with its own lipids, so a composition does not carry over between them.
+
+| | AMBER (Lipid21) | CHARMM36 |
+|---|---|---|
+| Tail pairs | DA DH DL DM DO DP DS and the mixed pairs (PO, SO, PL, ...) | DA DL DM DO DP DS PL PO SD |
+| Head groups | PA PC PE PG PS | PA PC PE PG PS |
+| Others | CHL1 (cholesterol) | CHL1, PSM and SSM (sphingomyelins) |
+
+`mdbuddy atomistic validate` names what a force field does not have. POPC, POPE, POPG, DOPC and cholesterol
+work in both.
+
+A CHARMM36 system runs more slowly in OpenMM on a processor than an AMBER one of the same size, because
+the force field's NBFIX corrections turn the whole Lennard-Jones term into a tabulated custom force. On a
+graphics card the difference is small. GROMACS and AMBER are not affected.
+
+## How a CHARMM membrane is built
+
+GROMACS' pdb2gmx writes the topology of one copy of each lipid from the force field's residues, and every
+copy then uses that moleculetype. A bilayer of thousands of lipids is therefore a small topology. The
+packing, the removal of lipids that ended up threaded through a ring, the relaxation and the salt work the
+same way as for AMBER.
+
 ## CHARMM36m files
 
 GROMACS does not include CHARMM36. Download the GROMACS port from

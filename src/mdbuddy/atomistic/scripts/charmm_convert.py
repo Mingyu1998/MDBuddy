@@ -28,13 +28,16 @@ if "amber" in cfg["engines"]:
         c.box = [length] * 3 + [109.4712190] * 3
     c.save("system.prmtop", overwrite=True)
     c.save("system.rst7", overwrite=True)
-n = cfg["solute_atoms"]
+n, n_lipid = cfg["solute_atoms"], cfg.get("lipid_atoms", 0)
 BACKBONE = ("N", "CA", "C", "O", "P", "C4'", "O3'")
 solute = [a for a in s.atoms[:n] if a.atomic_number > 1]
-json.dump({"backbone": [a.idx for a in solute if a.name in BACKBONE],
-           "sidechain": [a.idx for a in solute if a.name not in BACKBONE], "lipid": []}, open("restraints.json", "w"))
-groups = {"SOLU": range(n), "SOLV": range(n, len(s.atoms)), "System": range(len(s.atoms)),
-          "Backbone": [a.idx for a in solute if a.name in BACKBONE]}
+is_backbone = lambda a: a.name in BACKBONE
+json.dump({"backbone": [a.idx for a in solute if is_backbone(a)],
+           "sidechain": [a.idx for a in solute if not is_backbone(a)],
+           # the height of a lipid is held by its phosphate, or by the hydroxyl oxygen of a sterol
+           "lipid": [a.idx for a in s.atoms[n:n + n_lipid] if a.name in ("P", "O3")]}, open("restraints.json", "w"))
+groups = {"SOLU": range(n), "MEMB": range(n, n + n_lipid), "SOLV": range(n + n_lipid, len(s.atoms)),
+          "System": range(len(s.atoms)), "Backbone": [a.idx for a in solute if is_backbone(a)]}
 with open("index.ndx", "w") as fh:
     for name, members in groups.items():
         rows = [str(i + 1) for i in members]

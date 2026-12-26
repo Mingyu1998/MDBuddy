@@ -41,9 +41,12 @@ def gromacs():
                        "Coulomb-14", "LJ-(SR)", "Coulomb-(SR)", "Coul.-recip."])
     text = run([gmx, "energy", "-f", "e.edr", "-o", "e.xvg"], "gromacs_energy.log", input=terms + "\n\n")
     e = {m.group(1).strip(): float(m.group(2)) for m in re.finditer(r"^(\S.{0,23}?)\s{2,}(-?[\d.e+]+) ", text, re.M)}
-    for name in ("Bond", "Angle", "Proper Dih.", "LJ-14", "Coulomb-14", "LJ (SR)", "Coulomb (SR)", "Coul. recip."):
-        if name not in e:
-            sys.exit(f"ENERGY ERROR: GROMACS did not report '{name}'; see gromacs_energy.log")
+    # a force field need not have every kind of term: CHARMM36 gives every angle a Urey-Bradley term, and
+    # then GROMACS reports no plain "Angle" at all. What must not happen is a term going missing silently.
+    for need in (["Bond"], ["Angle", "U-B"], ["Proper Dih.", "Improper Dih.", "CMAP Dih."], ["LJ-14"],
+                 ["Coulomb-14"], ["LJ (SR)"], ["Coulomb (SR)"], ["Coul. recip."]):
+        if not any(name in e for name in need):
+            sys.exit(f"ENERGY ERROR: GROMACS reported none of {', '.join(need)}; see gromacs_energy.log")
     g = lambda *names: sum(e.get(n, 0.0) for n in names)
     return {"bonds and angles": g("Bond", "Angle", "U-B"), "dihedrals": g("Proper Dih.", "Per. Imp. Dih.", "Improper Dih."),
             "correction maps": g("CMAP Dih."),

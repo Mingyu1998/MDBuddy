@@ -1,0 +1,11 @@
+# KcsA in a CHARMM36m POPC/cholesterol bilayer: the same system as kcsa_membrane_aa.yaml, with the other
+# force field. Bigger than br_charmm_membrane_aa.yaml, which is the one CI builds.
+#   mdbuddy atomistic build examples/kcsa_charmm_membrane_aa.yaml
+mdbuddy_atomistic: 1
+name: kcsa_charmm_membrane_aa
+system: membrane
+structure: {source: opm, id: 1bl8, termini: capped}
+forcefield: {protein: charmm36m}
+membrane: {lipids: {POPC: 4, CHL1: 1}, padding_nm: 1.5}
+solvent: {salt: KCl}
+simulation: {temperature: 310, production_ns: 100}

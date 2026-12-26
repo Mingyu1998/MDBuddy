@@ -34,7 +34,7 @@ Propose the defaults in one table and ask for changes, instead of one question a
 | Mutations | none | `["A:L99A"]`, with the numbering of the PDB file; `A:S45SEP` for a phosphoserine |
 | pH | 7.0 | PROPKA predicts the states, see Step 4 |
 | Missing loops | `stop` | The build lists them; then choose, see below |
-| Force field and water | ff19SB + OPC; ff14SB + TIP3P with a membrane | `references/forcefields.md` explains the choices. Follow the user's earlier work or the field's habit if there is one |
+| Force field and water | ff19SB + OPC; ff14SB + TIP3P with a membrane | `references/forcefields.md` explains the choices. CHARMM36m also builds membranes, with its own lipid set. Follow the user's earlier work or the field's habit if there is one |
 | Ligands | must be declared | SMILES in the right protonation state and its charge, see below |
 | Box | cubic, 1.2 nm | `octahedron` needs about 30 % less water for a round protein |
 | Salt | 0.15 M NaCl + neutralising ions | |
@@ -101,8 +101,8 @@ count from 1. Use the original numbers when you talk to the user.
 
 ## Limits: say these plainly
 
-- CHARMM36m: proteins and nucleic acids in solution only. No ligands (CGenFF) and no membranes yet.
-  Its GROMACS files must be downloaded by the user (`references/forcefields.md`).
+- CHARMM36m covers proteins, nucleic acids and membranes, but no ligands: those need CGenFF parameters,
+  which MDBuddy cannot make. Its GROMACS files must be downloaded by the user (`references/forcefields.md`).
 - No covalently bound ligands, glycans, haem or metal-organic centres. The build stops at them.
 - Membranes: flat bilayers of Lipid21 lipids.
 - No free energy, enhanced sampling or QM/MM input. CHARMM-GUI has those.

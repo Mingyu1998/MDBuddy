@@ -60,7 +60,7 @@ simulation:
   output_ps: 100.0
 ```
 
-**Lipids**: two tail letters and a head group. Tails: A arachidonoyl, H docosahexaenoyl, L lauroyl, M myristoyl,
+**Lipids**: the two force fields have different lipid sets; see `forcefields.md`. In both, a name is two tail letters and a head group. Tails: A arachidonoyl, H docosahexaenoyl, L lauroyl, M myristoyl,
 O oleoyl, P palmitoyl, S stearoyl, or D + letter for two equal tails. Heads: PC, PE, PG, PS, PA. Examples: POPC,
 DOPE, SOPS. Cholesterol: CHL1.
 

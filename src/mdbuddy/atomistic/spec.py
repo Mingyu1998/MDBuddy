@@ -45,11 +45,14 @@ CHARMM_WATERS = ("tip3p",)
 DNA_FF = {"OL21": "leaprc.DNA.OL21", "OL15": "leaprc.DNA.OL15", "bsc1": "leaprc.DNA.bsc1"}
 RNA_FF = {"OL3": "leaprc.RNA.OL3", "ROC": "leaprc.RNA.ROC", "Shaw": "leaprc.RNA.Shaw"}
 SALTS = {"NaCl": ("Na+", "Cl-"), "KCl": ("K+", "Cl-")}
-# lipids that Lipid21 has parameters for: head groups and tails that packmol-memgen combines
+# Lipid21 (AMBER): head groups and tails that packmol-memgen combines
 LIPID_HEADS = {"PC": 0, "PE": 0, "PG": -1, "PS": -1, "PA": -1}
 _TAILS = "AHLMOPS"  # arachidonoyl, docosahexaenoyl, lauroyl, myristoyl, oleoyl, palmitoyl, stearoyl
 LIPID_TAILS = {"D" + a for a in _TAILS} | {a + b for a in _TAILS for b in _TAILS if a != b}
 STEROLS = {"CHL1": 0}
+# CHARMM36: the lipids that both the GROMACS port and packmol-memgen's CHARMM output cover
+CHARMM_TAILS = ("DA", "DL", "DM", "DO", "DP", "DS", "PL", "PO", "SD")
+CHARMM_OTHER = {"CHL1": 0, "PSM": 0, "SSM": 0}  # cholesterol and two sphingomyelins
 
 DEFAULTS: dict[str, Any] = {
     "mdbuddy_atomistic": SPEC_VERSION,
@@ -240,8 +243,12 @@ def _value(data: dict, key: str):
     return data
 
 
-def lipid_charge(name: str) -> Optional[int]:
-    """Charge of a lipid that Lipid21 covers, None for others. POPC = tails PO + head group PC."""
+def lipid_charge(name: str, family: str = "amber") -> Optional[int]:
+    """Charge of a lipid the force field covers, None for others. POPC = tails PO + head group PC."""
+    if family == "charmm":
+        if name in CHARMM_OTHER:
+            return CHARMM_OTHER[name]
+        return LIPID_HEADS.get(name[2:]) if name[:2] in CHARMM_TAILS else None
     if name in STEROLS:
         return 0
     return LIPID_HEADS.get(name[2:]) if name[:2] in LIPID_TAILS else None
@@ -249,6 +256,7 @@ def lipid_charge(name: str) -> Optional[int]:
 
 def _check_membrane(d: dict, given: dict, problems: list[str]) -> None:
     m = d["membrane"]
+    family = PROTEIN_FF.get(d["forcefield"]["protein"], {}).get("family", "amber")
     if d["system"] == "solution":
         if given.get("membrane"):
             problems.append("membrane: only used with `system: membrane`")
@@ -265,9 +273,12 @@ def _check_membrane(d: dict, given: dict, problems: list[str]) -> None:
             problems.append(f"membrane.{key}: {comp!r} should map lipid names to ratios, e.g. {{POPC: 3, POPG: 1}}")
             continue
         for name in comp:
-            if lipid_charge(str(name)) is None:
-                problems.append(f"membrane.{key}: Lipid21 has no lipid '{name}'. Available: POPC, DOPE, "
-                                f"DPPG, SOPS and similar (heads {', '.join(LIPID_HEADS)}), and CHL1 (cholesterol)")
+            if lipid_charge(str(name), family) is None:
+                lipids = ("CHARMM36" if family == "charmm" else "Lipid21")
+                tails = ", ".join(CHARMM_TAILS) if family == "charmm" else "PO, DO, DP and similar"
+                extra = "CHL1 (cholesterol), PSM and SSM" if family == "charmm" else "CHL1 (cholesterol)"
+                problems.append(f"membrane.{key}: {lipids} has no lipid '{name}' here. Available: a tail pair ({tails}) "
+                                f"with a head group ({', '.join(LIPID_HEADS)}), for example POPC or DOPE, and {extra}")
     if m["orientation"] is None:
         m["orientation"] = "opm" if d["structure"]["source"] == "opm" else "hydrophobic"
     if m["orientation"] not in ORIENTATIONS:
@@ -390,8 +401,6 @@ def from_dict(user: dict, source_path: Optional[Path] = None) -> AtomisticSpec:
             if d["ligands"]:
                 problems.append("ligands: CHARMM36m needs CGenFF parameters, which MDBuddy cannot make yet. "
                                 "Use an AMBER force field (ff19SB or ff14SB) with GAFF2")
-            if d["system"] == "membrane":
-                problems.append("system: membrane: only with an AMBER force field (Lipid21) for now")
     engines = d["simulation"]["engines"]
     if not (isinstance(engines, list) and engines and all(e in ENGINES for e in engines)):
         problems.append(f"simulation.engines: {engines!r} should be a list with any of {', '.join(ENGINES)}")

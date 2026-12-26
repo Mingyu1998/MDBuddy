@@ -127,7 +127,7 @@ mdbuddy atomistic build t4l.yaml
 |---|---|
 | Protein | ff19SB, ff14SB, ff15ipq, fb15, CHARMM36m (its GROMACS files are a separate download) |
 | Water | TIP3P, OPC, OPC3, SPC/E, SPC/Eb, TIP4P-Ew, TIP3P-FB, TIP4P-FB |
-| Ligands, lipids, nucleic acids | GAFF2 with AM1-BCC, Lipid21, OL21/OL15/bsc1, OL3/ROC/Shaw |
+| Ligands, lipids, nucleic acids | GAFF2 with AM1-BCC, Lipid21 or CHARMM36 lipids, OL21/OL15/bsc1, OL3/ROC/Shaw |
 | Structure | point mutations, phosphorylated residues, protonation at a pH (PROPKA), disulfides, caps, short loops |
 | Box | cubic, rectangular, truncated octahedron; 2 or 4 fs steps |
 
@@ -136,7 +136,7 @@ mdbuddy atomistic build t4l.yaml
 - **The engines are compared.** Each build evaluates the start structure in GROMACS, AMBER and OpenMM and stops if they
   disagree. This matters: a plain ParmEd translation of ff19SB to GROMACS uses one of its backbone correction maps (one per kind of
   amino acid) for all residues, without a warning. MDBuddy keeps them all.
-- Not covered: CHARMM36m with ligands or membranes, covalent ligands, glycans, free energy and QM/MM input.
+- Not covered: CHARMM36m with ligands (needs CGenFF), covalent ligands, glycans, free energy and QM/MM input.
 
 The skill for it is [`skills/mdbuddy-atomistic`](skills/mdbuddy-atomistic/SKILL.md).
 
@@ -292,6 +292,8 @@ in GROMACS 2026.3, AMBER 26 (sander) and OpenMM 8.6, term by term.
 | Estrogen receptor + 4-hydroxytamoxifen | 3ERT, ligand charge +1 from SMILES, 12 rebuilt side chains | built and checked |
 | EGFR kinase | 1M17, T766M, loops capped | built and checked |
 | KcsA in POPC/CHL1 + POPE/POPG | OPM 1BL8, hydrophobic placement, Lipid21, 165 lipids, 49034 atoms | the whole ladder in GROMACS, AMBER and OpenMM; the box held at 7.50 x 7.50 x 8.95 nm |
+| Bacteriorhodopsin in POPC | 1C3W, **CHARMM36m and CHARMM36 lipids**, caps on a missing loop, 110 lipids, 34841 atoms | the whole ladder in GROMACS and AMBER, no LINCS warnings; the box held at 6.81 x 6.81 x 8.37 nm |
+| The same as the OPM trimer | 192 lipids, 79765 atoms | built and checked |
 
 The Martini builder is tested end-to-end with the real tools (martinize2 0.15.0, COBY 1.0.15, PDBFixer/OpenMM 8)
 and, for everything below, with **GROMACS 2021.4**: `gmx grompp -maxwarn 0` plus minimisation and

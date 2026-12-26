@@ -28,16 +28,18 @@ def http(code):
 
 
 def test_temporary_errors_are_retried(tmp_path, monkeypatch):
-    waits = server(monkeypatch, http(503), urllib.error.URLError(ConnectionResetError()), TimeoutError(), b"data")
+    errors = [http(503), urllib.error.URLError(ConnectionResetError()), TimeoutError()]
+    errors += [http(504)] * (len(fetch.RETRY_AFTER) - len(errors))  # every attempt the schedule allows
+    waits = server(monkeypatch, *errors, b"data")
     fetch.download("http://x", tmp_path / "f")
     assert (tmp_path / "f").read_bytes() == b"data" and waits == list(fetch.RETRY_AFTER)
 
 
 def test_gives_up_in_the_end(tmp_path, monkeypatch):
-    waits = server(monkeypatch, *[http(503)] * 4)
+    waits = server(monkeypatch, *[http(503)] * (len(fetch.RETRY_AFTER) + 1))
     with pytest.raises(fetch.FetchError, match="HTTP 503"):
         fetch.download("http://x", tmp_path / "f")
-    assert len(waits) == 3 and not (tmp_path / "f").exists()
+    assert waits == list(fetch.RETRY_AFTER) and not (tmp_path / "f").exists()
 
 
 @pytest.mark.parametrize("error", [http(404), http(403), urllib.error.URLError(socket.gaierror("no such host"))],
