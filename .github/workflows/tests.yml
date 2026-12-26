@@ -139,7 +139,9 @@ jobs:
       - run: examples/${{ matrix.example }}/gromacs/run.sh step1 step1
         env:
           MDRUN_FLAGS: "-ntmpi 1"
-      - run: python examples/${{ matrix.example }}/openmm/run_openmm.py step1
+      - name: OpenMM runs it too (not for CHARMM, whose NBFIX corrections make a processor far too slow)
+        if: ${{ !contains(matrix.example, 'charmm') }}
+        run: python examples/${{ matrix.example }}/openmm/run_openmm.py step1
       - uses: actions/upload-artifact@v6
         if: failure()
         with:

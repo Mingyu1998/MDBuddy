@@ -20,7 +20,8 @@ class FetchError(RuntimeError):
     pass
 
 
-RETRY_AFTER = (1.0, 3.0, 9.0)  # seconds before the second, third and fourth attempt
+RETRY_AFTER = (1.0, 3.0, 9.0, 27.0)  # seconds before each further attempt; GitHub's raw server has
+#                                      answered 503 for half a minute at a time
 
 
 def _temporary(exc: Exception) -> bool:
