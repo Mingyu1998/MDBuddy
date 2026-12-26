@@ -278,10 +278,11 @@ must agree on the energy.
 
 ## Status
 
-v0.7.0.
+v0.8.0.
 
-**All-atom builder** (new): every system below was built and checked, and the start structure gave the same energy
-in GROMACS 2026.3, AMBER 26 (sander) and OpenMM 8.6, term by term.
+**All-atom builder**: every system below was built and checked, and the start structure gave the same energy
+in GROMACS 2026.3, AMBER 26 (sander) and OpenMM 8.6, term by term. Membranes are built with Lipid21 or with
+CHARMM36 lipids.
 
 | System | Built from | Run |
 |---|---|---|
