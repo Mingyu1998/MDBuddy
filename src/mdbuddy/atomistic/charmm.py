@@ -169,9 +169,17 @@ def build(spec, cx: Complex, bonds: list, table: list[dict], work: Path, lock, e
         if not residue:
             raise CharmmError(f"{source.name} has no {a.resname} ion; list {a.resname} under structure.remove")
         lines.append(replace(a, resname=residue, name=atoms[0], chain="Z", resid=number).to_pdb_line(len(lines)))
-    for a in cx.waters:
-        number += 1
-        lines.append(replace(a, resname="HOH", name="O", chain="Z", resid=number % 10000).to_pdb_line(len(lines)))
+    if cx.waters:
+        # the port's own name for a water and for its oxygen: pdb2gmx places the hydrogens from that entry,
+        # and a release that calls the oxygen something else would otherwise leave the molecule incomplete
+        water, atoms = next(((n, residue_atoms(source, n)) for n in ("HOH", "TIP3", "SOL") if residue_atoms(source, n)),
+                            (None, []))
+        if not water:
+            raise CharmmError(f"{source.name} has no water residue (HOH, TIP3 or SOL), so the crystal waters of the "
+                              "structure cannot be kept. Leave them out with structure.keep_waters: false")
+        for a in cx.waters:
+            number += 1
+            lines.append(replace(a, resname=water, name=atoms[0], chain="Z", resid=number % 10000).to_pdb_line(len(lines)))
     (work / "polymer.pdb").write_text("\n".join(lines + ["END"]) + "\n")
     cmd = ["pdb2gmx", "-f", "polymer.pdb", "-ff", ff, "-water", spec.ff["water"], "-ignh", "-o", "dry.gro", "-p", "topol.top",
            "-i", "posre.itp"]
