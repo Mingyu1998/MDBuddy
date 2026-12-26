@@ -169,17 +169,12 @@ def build(spec, cx: Complex, bonds: list, table: list[dict], work: Path, lock, e
         if not residue:
             raise CharmmError(f"{source.name} has no {a.resname} ion; list {a.resname} under structure.remove")
         lines.append(replace(a, resname=residue, name=atoms[0], chain="Z", resid=number).to_pdb_line(len(lines)))
-    if cx.waters:
-        # the port's own name for a water and for its oxygen: pdb2gmx places the hydrogens from that entry,
-        # and a release that calls the oxygen something else would otherwise leave the molecule incomplete
-        water, atoms = next(((n, residue_atoms(source, n)) for n in ("HOH", "TIP3", "SOL") if residue_atoms(source, n)),
-                            (None, []))
-        if not water:
-            raise CharmmError(f"{source.name} has no water residue (HOH, TIP3 or SOL), so the crystal waters of the "
-                              "structure cannot be kept. Leave them out with structure.keep_waters: false")
-        for a in cx.waters:
-            number += 1
-            lines.append(replace(a, resname=water, name=atoms[0], chain="Z", resid=number % 10000).to_pdb_line(len(lines)))
+    # A membrane build keeps the crystal waters out of pdb2gmx and puts them with the water of the packing,
+    # where their hydrogens are placed by MDBuddy: which atom names a release of the port expects for water
+    # differs between releases, and pdb2gmx then stops on an incomplete molecule.
+    for a in ([] if spec.is_membrane else cx.waters):
+        number += 1
+        lines.append(replace(a, resname="HOH", name="OW", chain="Z", resid=number % 10000).to_pdb_line(len(lines)))
     (work / "polymer.pdb").write_text("\n".join(lines + ["END"]) + "\n")
     cmd = ["pdb2gmx", "-f", "polymer.pdb", "-ff", ff, "-water", spec.ff["water"], "-ignh", "-o", "dry.gro", "-p", "topol.top",
            "-i", "posre.itp"]
@@ -189,7 +184,7 @@ def build(spec, cx: Complex, bonds: list, table: list[dict], work: Path, lock, e
     if linked != len(bonds):
         raise CharmmError(f"pdb2gmx made {linked} disulfide bonds, but {len(bonds)} were expected; see {work / 'pdb2gmx.log'}")
     (work / "ions.mdp").write_text("integrator = steep\nnsteps = 0\nrcoulomb = 1.2\nrvdw = 1.2\n")
-    membrane = _membrane(spec, work, source, lock, entry, log) if spec.is_membrane else {}
+    membrane = _membrane(spec, work, source, cx.waters, lock, entry, log) if spec.is_membrane else {}
     if not membrane:
         shape = {"cubic": "cubic", "rectangular": "triclinic", "octahedron": "octahedron"}[spec.solvent["shape"]]
         _gmx(["editconf", "-f", "dry.gro", "-o", "box.gro", "-bt", shape, "-d", spec.solvent["padding_nm"], "-c"], work,
@@ -231,7 +226,7 @@ def build(spec, cx: Complex, bonds: list, table: list[dict], work: Path, lock, e
             **json.loads((work / "convert_result.json").read_text())}
 
 
-def _membrane(spec, work: Path, source: Path, lock, entry, log) -> dict:
+def _membrane(spec, work: Path, source: Path, crystal_waters: list, lock, entry, log) -> dict:
     """Pack a CHARMM36 bilayer around the protein and assemble the topology from the port's residues.
 
     pdb2gmx builds the topology of one copy of each lipid; every copy then uses that moleculetype, which is
@@ -251,15 +246,9 @@ def _membrane(spec, work: Path, source: Path, lock, entry, log) -> dict:
     log(f"    {checked['lipids']} lipids packed; pushing the last overlaps apart")
 
     molecules, counts = _lipid_topologies(spec, work, lock, entry)
-    # gmx genion wants one continuous block of water, so the crystal waters pdb2gmx put next to the protein
-    # move to the end, where the packed water is. They stay in the system and keep their place next to it.
-    crystal = sum(int(l.split()[1]) for l in (work / "topol.top").read_text().split("[ molecules ]")[1].splitlines()
-                  if l.split()[:1] == ["SOL"])
-    solute = molecules[0][1]
-    if crystal:
-        molecules[0] = ("solute", solute[:-3 * crystal])
-    water = [("SOL", solute[-3 * crystal:][3 * i:3 * i + 3]) for i in range(crystal)] + _molecules(work / "packed_water.pdb")
-    _write_gro(work, molecules, water, packed["box_A"], gro_water=crystal)
+    # gmx genion wants one continuous block of water, so the crystal waters join the packed ones at the end
+    water = [("SOL", _water_lines(a)) for a in crystal_waters] + _molecules(work / "packed_water.pdb")
+    _write_gro(work, molecules, water, packed["box_A"])
     _write_top(work, counts, len(water))
     # The overlaps the packing left are minimised away. GROMACS' steepest descent gives up at the forces a
     # fresh packing has (it reports an infinite force and stops after a few steps), so OpenMM does this part.
@@ -279,6 +268,18 @@ def _membrane(spec, work: Path, source: Path, lock, entry, log) -> dict:
     atoms = sum(len(m[1]) for m in molecules)
     return {**checked, "box_A": packed["box_A"], "solute_atoms": atoms - checked["lipid_atoms"],
             "lipid_atoms": checked["lipid_atoms"]}
+
+
+def _water_lines(oxygen) -> list[str]:
+    """One water as three PDB lines. Only the oxygen comes from the structure; the hydrogens are placed at the
+    geometry of the model, pointing in a fixed direction, and the relaxation then turns the molecule."""
+    half = math.radians(104.52 / 2)
+    out = []
+    for name, (dx, dy) in (("OW", (0.0, 0.0)), ("HW1", (math.cos(half), math.sin(half))),
+                           ("HW2", (math.cos(half), -math.sin(half)))):
+        out.append(replace(oxygen, record="ATOM", resname="SOL", name=name, chain=" ", icode="",
+                           x=oxygen.x + OH * 10 * dx, y=oxygen.y + OH * 10 * dy).to_pdb_line(len(out) + 1))
+    return out
 
 
 def _molecules(path: Path) -> list[tuple[str, list[str]]]:
@@ -341,12 +342,8 @@ def _lipid_topologies(spec, work: Path, lock, entry) -> tuple[list[tuple[str, li
     return molecules, counts
 
 
-def _write_gro(work: Path, molecules: list, water: list, box_A: list, gro_water: int = 0) -> None:
-    """The coordinates of the whole system, in the order the topology lists its molecules.
-
-    ``gro_water`` says how many of the water molecules come from pdb2gmx (in gro format, from the structure)
-    rather than from the packing (in PDB format).
-    """
+def _write_gro(work: Path, molecules: list, water: list, box_A: list) -> None:
+    """The coordinates of the whole system, in the order the topology lists its molecules."""
     rows: list[str] = []
     residue = 0
 
@@ -364,12 +361,10 @@ def _write_gro(work: Path, molecules: list, water: list, box_A: list, gro_water:
         residue += 1
         for line in lines:
             row(name, line[12:16].strip(), [float(line[30 + 8 * k:38 + 8 * k]) / 10 for k in range(3)])
-    for n, (_, lines) in enumerate(water):  # the port calls it SOL, with the atom names of its own tip3p.itp
+    for _, lines in water:  # the port calls it SOL, with the atom names of its own tip3p.itp
         residue += 1
         for line, name in zip(lines, ("OW", "HW1", "HW2")):
-            point = ([float(line[20 + 8 * k:28 + 8 * k]) for k in range(3)] if n < gro_water
-                     else [float(line[30 + 8 * k:38 + 8 * k]) / 10 for k in range(3)])
-            row("SOL", name, point)
+            row("SOL", name, [float(line[30 + 8 * k:38 + 8 * k]) / 10 for k in range(3)])
     box = [b / 10 for b in box_A]
     (work / "system.gro").write_text(f"{work.parent.name}\n{len(rows)}\n" + "\n".join(rows)
                                      + f"\n{box[0]:10.5f}{box[1]:10.5f}{box[2]:10.5f}\n")
