@@ -456,7 +456,7 @@ def place_protein(spec, clean_pdb: Path, work: Path, log: Callable[[str], None])
     if mode in ("manual", "hydrophobic", "self_assembly"):
         viewer.write_html(work / "orientation_view.html", read_pdb(clean_pdb)[0], record,
                           thickness_A=(record.get("placement") or {}).get("thickness_A", 30.0), title=spec.name)
-        log("    check it: open 01_orient/orientation_view.html in a browser (adjust and copy the spec lines)")
+        log(f"    check it: open {work.name}/orientation_view.html in a browser (adjust and copy the spec lines)")
     return {"membrane_center_z_A": centre_z, "record": record}
 
 

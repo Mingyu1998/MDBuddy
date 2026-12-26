@@ -11,6 +11,9 @@ and `mdbuddy validate` a spec → `mdbuddy build spec.yaml` → explain each sta
 Never hand-edit build outputs; change the spec and rebuild. Most commands take `--json`.
 The same tools are available over MCP: `mdbuddy mcp` (setup: `docs/agents.md`).
 
+For **all-atom** systems (GROMACS, AMBER, OpenMM) follow `skills/mdbuddy-atomistic/SKILL.md` instead:
+`mdbuddy atomistic doctor` → decisions → `mdbuddy atomistic validate` → `mdbuddy atomistic build`.
+
 ## If you are developing MDBuddy
 
 - `src/mdbuddy/`: the pipeline. Stages in `pipeline.py` (`STAGES`), one module per stage:
@@ -21,12 +24,20 @@ The same tools are available over MCP: `mdbuddy mcp` (setup: `docs/agents.md`).
   may reuse, the `inputs/` copies). Also `lipids` (names across Martini versions), `selfassembly` and `analyse` (post-run checks),
   `study` (comparison studies: variants, replicas, run scripts) and `compare` (their statistics),
   `viewer` (HTML placement viewer), `mcp_server` (stdlib MCP server), `cli`.
-- `skills/mdbuddy/`: the agent skill (SKILL.md + references), canonical copy. After editing it run
-  `python tools/sync_skill.py` (mirrors it to `.agents/skills/mdbuddy` and `src/mdbuddy/skill`; a test
-  checks they match).
+- `src/mdbuddy/atomistic/`: the all-atom builder, separate from the Martini pipeline. `spec` (schema, force field and water
+  tables), `chemistry` (mutations, protonation, disulfides), `prepare` (cleaning, gaps, caps, repair), `amber` (tleap) and
+  `charmm` (pdb2gmx), `engines` (run files), `build` (stages, energy comparison), `tools` (finds AmberTools and a Python
+  with the needed packages). `scripts/` are stand-alone programs: they are copied into each build and run with that
+  Python, and must not import mdbuddy.
+- All-atom rules: never guess chemistry (stop and list the choices), and never loosen `build.TOLERANCE` to make a build pass.
+  A difference between engines has a cause; so far it was always a real one. New force fields, waters or box shapes need a
+  build in which all three engines agree.
+- `skills/`: the agent skills `mdbuddy` and `mdbuddy-atomistic` (SKILL.md + references), canonical copies. After editing them
+  run `python tools/sync_skill.py` (mirrors them to `.agents/skills` and `src/mdbuddy/skill`; a test checks they match).
   Keep it in sync with CLI flags and spec keys, and keep SKILL.md agent-neutral.
 - The spec schema lives in `spec.py` (`DEFAULTS`, `_validate`) and `checks.py` (types and ranges). New keys
-  need a default, validation, and an entry in `skills/mdbuddy/references/spec_reference.md`.
+  need a default, validation, and an entry in `skills/mdbuddy/references/spec_reference.md`. The all-atom schema is
+  `atomistic/spec.py`, documented in `skills/mdbuddy-atomistic/references/spec_reference.md`.
 - New spec sections that hold one value (like a lipid composition) belong in `spec.NON_RECURSIVE`, so that
   study variants replace them as a whole.
 - New spec keys also need an entry in `workspace.FIRST_STAGE` (the first stage that uses them), and new

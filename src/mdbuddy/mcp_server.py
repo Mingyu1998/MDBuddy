@@ -19,7 +19,9 @@ from . import __version__
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 
-INSTRUCTIONS = """MDBuddy builds Martini coarse-grained membrane-protein systems for GROMACS.
+INSTRUCTIONS = """MDBuddy builds molecular dynamics systems. The atomistic_* tools make all-atom systems for GROMACS,
+AMBER and OpenMM (skills/mdbuddy-atomistic/SKILL.md); all other tools build Martini coarse-grained
+membrane-protein systems for GROMACS.
 Workflow: doctor -> write_spec / validate_spec -> build -> report. Read the skill
 (skills/mdbuddy/SKILL.md in the MDBuddy repository) for the full procedure and decisions.
 Never hand-edit build outputs; change the spec and rebuild. Lipid names differ between Martini
@@ -185,6 +187,41 @@ def t_compare(action: str, study_path: str, force: bool = False, discard: float 
         return {"ok": False, "error": str(exc), "log": log}
 
 
+def t_atomistic_doctor():
+    from .atomistic import tools
+    rows = tools.doctor()
+    return {"ready": all(r["ok"] for r in rows if r["required"]), "checks": rows, "install": tools.INSTALL}
+
+
+def t_atomistic_write_spec(spec_path: str, yaml_text: str, overwrite: bool = False):
+    import yaml
+
+    from .atomistic import spec as aa_spec
+    path = Path(spec_path)
+    try:
+        s = aa_spec.from_dict(yaml.safe_load(yaml_text), source_path=path.resolve())
+    except yaml.YAMLError as exc:
+        return {"valid": False, "problems": [f"not valid YAML: {exc}"]}
+    except aa_spec.SpecError as exc:
+        return {"valid": False, "problems": exc.problems}
+    if path.exists() and not overwrite:
+        return {"valid": True, "written": False, "problems": [f"{path} exists; set overwrite to replace it"]}
+    path.write_text(yaml_text)
+    return {"valid": True, "written": True, "path": str(path), "resolved": s.data, "notes": s.notes()}
+
+
+def t_atomistic_build(spec_path: str, force: bool = False):
+    from .atomistic import build as aa_build, spec as aa_spec
+    log: list[str] = []
+    try:
+        r = aa_build.build(aa_spec.load(spec_path), force=force, log=log.append)
+        return {"ok": True, "output_dir": str(r["output_dir"]), "log": log, "report": r["report"]}
+    except aa_spec.SpecError as exc:
+        return {"ok": False, "problems": exc.problems}
+    except (RuntimeError, OSError) as exc:
+        return {"ok": False, "error": str(exc), "log": log}
+
+
 _STAGES = ["fetch", "clean", "orient", "forcefield", "martinize", "membrane", "gromacs", "check"]
 TOOLS: dict[str, tuple[Callable, str, dict, bool]] = {
     # name: (function, description, input schema, read_only)
@@ -236,6 +273,17 @@ TOOLS: dict[str, tuple[Callable, str, dict, bool]] = {
                          "force": {"type": "boolean", "description": "build: rebuild changed systems, deleting trajectories"},
                          "discard": {"type": "number", "description": "report: part of each run left out (default 0.25)"}},
                         ["action", "study_path"]), False),
+    "atomistic_doctor": (t_atomistic_doctor, "Check that AmberTools, PROPKA, PDBFixer, ParmEd, RDKit, OpenMM and GROMACS are "
+                         "installed for all-atom builds.", _schema({}), True),
+    "atomistic_write_spec": (t_atomistic_write_spec, "Validate the spec (YAML text) of an all-atom system and write it to a "
+                             "file. Confirm the SMILES and charge of every ligand with the user first.",
+                             _schema({"spec_path": {"type": "string"}, "yaml_text": {"type": "string"},
+                                      "overwrite": {"type": "boolean"}}, ["spec_path", "yaml_text"]), False),
+    "atomistic_build": (t_atomistic_build, "Build an all-atom system for GROMACS, AMBER and OpenMM: mutations, protonation, "
+                        "ligand parameters, membrane or water box, ions, run files, and a comparison of energies between the "
+                        "engines. Takes 1 to 15 minutes. Report every unusual protonation state to the user.",
+                        _schema({"spec_path": {"type": "string"},
+                                 "force": {"type": "boolean", "description": "replace an existing build"}}, ["spec_path"]), False),
     "analyse": (t_analyse, "After a simulation: is the system stable? Box, area per lipid, bilayer thickness, "
                 "protein tilt/depth/RMSD, and warnings. Relay every warning to the user.",
                 _schema({"build_dir": {"type": "string"},

@@ -41,8 +41,10 @@ jobs:
           cd "$RUNNER_TEMP"
           mdbuddy skill install --agent all
           test -f ~/.claude/skills/mdbuddy/references/spec_reference.md
+          test -f ~/.claude/skills/mdbuddy-atomistic/references/spec_reference.md
           mdbuddy lipids show POPC
           mdbuddy init demo && mdbuddy validate demo.yaml
+          mdbuddy atomistic init demo_aa && mdbuddy atomistic validate demo_aa.yaml
 
   build:  # the documented install, with the real tools: build, grompp, minimise, first NPT stage
     runs-on: ubuntu-24.04
@@ -92,3 +94,44 @@ jobs:
           cd examples/br_disc/nanodisc
           cmp r1/02_cg/cg.pdb r3/02_cg/cg.pdb
           ! cmp -s r1/gromacs/step5_input.gro r3/gromacs/step5_input.gro
+
+  atomistic:  # all-atom systems with the real tools: the engines must agree on the energy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        example: [t4l_benzene_aa, kcsa_membrane_aa]
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: aa
+          condarc: |
+            channels: [conda-forge]
+          create-args: python=3.12 ambertools openmm pdbfixer rdkit propka gromacs numpy scipy
+          cache-environment: true
+      - run: pip install -e .
+      - run: mdbuddy atomistic doctor
+      - run: mdbuddy atomistic build examples/${{ matrix.example }}.yaml
+      - name: all three engines were compared
+        run: |
+          python - <<'EOF'
+          import json
+          rows = json.load(open("examples/${{ matrix.example }}/report.json"))["check"]["energies"]
+          assert all(r["ok"] and {"gromacs", "amber", "openmm"} <= set(r) for r in rows), rows
+          EOF
+      - run: examples/${{ matrix.example }}/gromacs/run.sh step1 step1
+        env:
+          MDRUN_FLAGS: "-ntmpi 1"
+      - run: python examples/${{ matrix.example }}/openmm/run_openmm.py step1
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: ${{ matrix.example }}
+          path: |
+            examples/${{ matrix.example }}/**/*.log
+            examples/${{ matrix.example }}/**/*.json

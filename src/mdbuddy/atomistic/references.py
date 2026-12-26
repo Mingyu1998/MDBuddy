@@ -1,0 +1,84 @@
+"""What to cite for an all-atom build."""
+
+from __future__ import annotations
+
+from ..citations import REFS as SHARED
+from .chemistry import PHOSPHO
+
+REFS = {
+    "ff19SB": "Tian et al. (2020) ff19SB: amino-acid-specific protein backbone parameters trained against quantum mechanics "
+              "energy surfaces in solution. J. Chem. Theory Comput. 16, 528-552. doi:10.1021/acs.jctc.9b00591",
+    "ff14SB": "Maier et al. (2015) ff14SB: improving the accuracy of protein side chain and backbone parameters from ff99SB. "
+              "J. Chem. Theory Comput. 11, 3696-3713. doi:10.1021/acs.jctc.5b00255",
+    "ff15ipq": "Debiec et al. (2016) Further along the road less traveled: AMBER ff15ipq. J. Chem. Theory Comput. 12, "
+               "3926-3947. doi:10.1021/acs.jctc.6b00567",
+    "fb15": "Wang et al. (2017) Building a more predictive protein force field: AMBER-FB15. J. Phys. Chem. B 121, 4023-4039. "
+            "doi:10.1021/acs.jpcb.7b02320",
+    "charmm36m": "Huang et al. (2017) CHARMM36m: an improved force field for folded and intrinsically disordered proteins. "
+                 "Nat. Methods 14, 71-73. doi:10.1038/nmeth.4067",
+    "tip3p": "Jorgensen et al. (1983) Comparison of simple potential functions for simulating liquid water. J. Chem. Phys. 79, "
+             "926-935. doi:10.1063/1.445869",
+    "opc": "Izadi et al. (2014) Building water models: a different approach. J. Phys. Chem. Lett. 5, 3863-3871. "
+           "doi:10.1021/jz501780a",
+    "opc3": "Izadi & Onufriev (2016) Accuracy limit of rigid 3-point water models. J. Chem. Phys. 145, 074501. "
+            "doi:10.1063/1.4960175",
+    "spce": "Berendsen et al. (1987) The missing term in effective pair potentials. J. Phys. Chem. 91, 6269-6271. "
+            "doi:10.1021/j100308a038",
+    "spceb": "Takemura & Kitao (2012) Water model tuning for improved reproduction of rotational diffusion and NMR spectral "
+             "density. J. Phys. Chem. B 116, 6279-6287. doi:10.1021/jp301100g",
+    "tip4pew": "Horn et al. (2004) Development of an improved four-site water model for biomolecular simulations: TIP4P-Ew. "
+               "J. Chem. Phys. 120, 9665-9678. doi:10.1063/1.1683075",
+    "fb_water": "Wang et al. (2014) Building force fields: an automatic, systematic, and reproducible approach. "
+                "J. Phys. Chem. Lett. 5, 1885-1891. doi:10.1021/jz500737m",
+    "lipid21": "Dickson et al. (2022) Lipid21: complex lipid membrane simulations with AMBER. J. Chem. Theory Comput. 18, "
+               "1726-1736. doi:10.1021/acs.jctc.1c01217",
+    "gaff": "Wang et al. (2004) Development and testing of a general Amber force field. J. Comput. Chem. 25, 1157-1174. "
+            "doi:10.1002/jcc.20035",
+    "am1bcc": "Jakalian et al. (2002) Fast, efficient generation of high-quality atomic charges. AM1-BCC model: II. "
+              "J. Comput. Chem. 23, 1623-1641. doi:10.1002/jcc.10128",
+    "OL21": "Zgarbova et al. (2021) Z-DNA as a touchstone for additive empirical force fields. J. Chem. Theory Comput. 17, "
+            "6292-6301. doi:10.1021/acs.jctc.1c00697",
+    "OL15": "Zgarbova et al. (2015) Refinement of the sugar-phosphate backbone torsion beta for AMBER force fields. "
+            "J. Chem. Theory Comput. 11, 5723-5736. doi:10.1021/acs.jctc.5b00716",
+    "bsc1": "Ivani et al. (2016) Parmbsc1: a refined force field for DNA simulations. Nat. Methods 13, 55-58. "
+            "doi:10.1038/nmeth.3658",
+    "OL3": "Zgarbova et al. (2011) Refinement of the Cornell et al. nucleic acids force field based on reference quantum "
+           "chemical calculations of glycosidic torsion profiles. J. Chem. Theory Comput. 7, 2886-2902. doi:10.1021/ct200162x",
+    "propka": "Olsson et al. (2011) PROPKA3: consistent treatment of internal and surface residues in empirical pKa "
+              "predictions. J. Chem. Theory Comput. 7, 525-537. doi:10.1021/ct100578z",
+    "packmol_memgen": "Schott-Verdugo & Gohlke (2019) PACKMOL-Memgen: a simple-to-use, generalized workflow for "
+                      "membrane-protein-lipid-bilayer system building. J. Chem. Inf. Model. 59, 2522-2528. "
+                      "doi:10.1021/acs.jcim.9b00269",
+    "packmol": "Martinez et al. (2009) PACKMOL: a package for building initial configurations for molecular dynamics "
+               "simulations. J. Comput. Chem. 30, 2157-2164. doi:10.1002/jcc.21224",
+    "ambertools": "Case et al. (2023) AmberTools. J. Chem. Inf. Model. 63, 6183-6191. doi:10.1021/acs.jcim.3c01153",
+    "parmed": "Shirts et al. (2017) Lessons learned from comparing molecular dynamics engines on the SAMPL5 dataset. "
+              "J. Comput. Aided Mol. Des. 31, 147-161. doi:10.1007/s10822-016-9977-1 (ParmEd)",
+    "split": "Machado & Pantano (2020) Split the charge difference in two! A rule of thumb for adding proper amounts of ions in "
+             "MD simulations. J. Chem. Theory Comput. 16, 1367-1372. doi:10.1021/acs.jctc.9b00953",
+    "hmr": "Hopkins et al. (2015) Long-time-step molecular dynamics through hydrogen mass repartitioning. J. Chem. Theory "
+           "Comput. 11, 1864-1874. doi:10.1021/ct5010406",
+}
+
+
+def for_spec(spec, cx) -> list[str]:
+    names = {a.resname for a in cx.polymer}
+    water = spec.ff["water"]
+    keys = [spec.ff["protein"], "fb_water" if water.endswith("fb") else water]
+    if names & {"DA", "DC", "DG", "DT"}:
+        keys.append(spec.ff["dna"])
+    if names & {"A", "C", "G", "U"} and spec.ff["rna"] in REFS:
+        keys.append(spec.ff["rna"])
+    if spec.is_membrane:
+        keys += ["lipid21", "packmol_memgen", "packmol"] + (["opm"] if spec.structure["source"] == "opm" else [])
+    if spec.ligands:
+        keys += ["gaff", "am1bcc"]
+    keys += ["propka", "split"] + (["ambertools"] if spec.family == "amber" else []) + ["parmed", "openmm"]
+    if spec.sim["timestep_fs"] == 4:
+        keys.append("hmr")
+    if "gromacs" in spec.engines:
+        keys.append("gromacs")
+    out = [REFS.get(k) or SHARED[k] for k in dict.fromkeys(keys)]
+    if names & set(PHOSPHO):
+        out.append("Phosphorylated residues: see the header of the leaprc.phosaa file in AmberTools for the reference")
+    return out

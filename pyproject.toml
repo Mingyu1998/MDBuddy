@@ -26,7 +26,7 @@ mdbuddy = "mdbuddy.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-mdbuddy = ["data/*.json", "skill/*.md", "skill/references/*.md"]
+mdbuddy = ["data/*.json", "skill/*/*.md", "skill/*/references/*.md", "atomistic/scripts/*.py"]
 
 [tool.setuptools.dynamic]
 version = { attr = "mdbuddy.__version__" }

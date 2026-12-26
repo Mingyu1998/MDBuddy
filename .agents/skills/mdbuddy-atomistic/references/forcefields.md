@@ -1,0 +1,57 @@
+# Force fields and water models
+
+## Which protein force field
+
+| Name | Water it was made with | Use it for |
+|---|---|---|
+| `ff19SB` | `opc` | Default in solution. Backbone terms fitted per amino acid |
+| `ff14SB` | `tip3p` | Default with a membrane. Most widely used AMBER force field, easy to compare with earlier work |
+| `ff15ipq` | `spceb` | Charges derived in water |
+| `fb15` | `tip3pfb` | Fitted together with its water model |
+| `charmm36m` | CHARMM `tip3p` | Folded and disordered proteins; the usual choice of CHARMM-GUI users |
+
+Keep the pairs unless there is a reason. A build with another water model works, but prints a note.
+Do not mix families: AMBER lipids and ligands belong with AMBER proteins.
+
+Other molecules (AMBER family): lipids Lipid21, ligands GAFF2 with AM1-BCC charges, DNA OL21
+(`OL15`, `bsc1`), RNA OL3 (`ROC`, `Shaw`), phosphorylated residues phosaa19SB / phosaa14SB.
+
+## Water models
+
+`tip3p`, `opc3`, `spce`, `spceb`, `tip3pfb` have 3 sites; `opc`, `tip4pew`, `tip4pfb` have 4 and cost
+about 30 % more. TIP3P water moves about twice as fast as real water, so diffusion and kinetics are too fast.
+
+## Settings that belong to the force field
+
+| | AMBER | CHARMM36m |
+|---|---|---|
+| Cut-off | 1.0 nm | 1.2 nm |
+| LJ treatment | plain cut-off with long-range correction | force switch from 1.0 nm, no correction |
+| Constraints | bonds to hydrogen | bonds to hydrogen |
+
+MDBuddy writes these for every engine. OpenMM has no force switch of its own; `openmm_system.py` adds it.
+
+## CHARMM36m files
+
+GROMACS does not include CHARMM36. Download the GROMACS port from
+<https://mackerell.umaryland.edu/charmm_ff.shtml#gromacs>, unpack it, and give the folder:
+
+```yaml
+forcefield: {protein: charmm36m, charmm_dir: ~/forcefields/charmm36-jul2022.ff}
+```
+
+or set `MDBUDDY_CHARMM`. In the July 2020 release, the ACE and NME caps do not work; MDBuddy says so.
+
+## How the files for several engines are made
+
+- **AMBER force fields**: tleap writes the AMBER files, which OpenMM reads directly. ParmEd translates them
+  for GROMACS. ff19SB needs care there: it has a correction map for each amino acid, but GROMACS looks
+  maps up by atom type, and a plain translation uses one map for all residues, without any warning. MDBuddy gives
+  each map its own atom type.
+- **CHARMM36m**: pdb2gmx writes the GROMACS files, which OpenMM reads directly. ParmEd translates them for AMBER.
+- A force field that scales the 1-4 Lennard-Jones energy differently for different torsions, as Lipid21 does, has no
+  equivalent in a GROMACS topology, which carries one factor for the whole file. MDBuddy writes the parameters of every
+  1-4 pair into the topology instead; without that, GROMACS counts those pairs at full strength.
+- Every build then compares the energy of the start structure between the engines, term by term. Bonds and angles,
+  dihedrals and correction maps must agree to 0.03 %, nonbonded terms to 0.06 % (the engines use slightly
+  different constants for the Coulomb energy).

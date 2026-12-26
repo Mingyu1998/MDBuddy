@@ -199,10 +199,13 @@ def test_doctor_does_not_need_martinize_without_protein():
 def test_examples_validate():
     from pathlib import Path
     from mdbuddy import study
+    from mdbuddy.atomistic import spec as aa_spec
     for path in sorted((Path(__file__).parent.parent / "examples").glob("*.yaml")):
         if path.name.startswith("compare_"):
             study.load(path)
             with pytest.raises(spec.SpecError, match="mdbuddy compare"):  # says which command to use
                 spec.load(path)
+        elif path.name.endswith("_aa.yaml"):
+            aa_spec.load(path)
         else:
             spec.load(path)  # raises SpecError on a problem

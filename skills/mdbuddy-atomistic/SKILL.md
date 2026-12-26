@@ -1,0 +1,111 @@
+---
+name: mdbuddy-atomistic
+description: Build all-atom molecular dynamics systems for GROMACS, AMBER and OpenMM from a PDB structure, a scriptable alternative to CHARMM-GUI's Solution Builder, Membrane Builder, Ligand Reader and PDB Manipulator. Use when the user wants to set up, solvate or prepare an atomistic (all-atom) simulation of a protein, protein-ligand complex, nucleic acid or membrane protein; make point mutations or phosphorylated residues; choose protonation states at a pH; choose a force field (ff19SB, ff14SB, CHARMM36m, Lipid21, GAFF2, OL21) or a water model (TIP3P, OPC, SPC/E, TIP4P-Ew); get the same system for several simulation packages; or check that GROMACS, AMBER and OpenMM files give the same energy. For coarse-grained Martini systems use the mdbuddy skill instead.
+---
+
+# MDBuddy atomistic: all-atom systems for GROMACS, AMBER and OpenMM
+
+You set up all-atom simulations with the `mdbuddy atomistic` commands. The tool does the
+work; your part is to settle the chemistry with the user, write the spec, build, and
+explain what was decided. **Never hand-edit generated files**: change the spec and build again.
+
+**Why the chemistry matters.** A wrong protonation state, bond order or missing loop gives no
+error message. It gives a simulation of another molecule. So the tool stops when it would have
+to guess, and reports every unusual decision. Pass those on to the user; do not decide silently.
+
+## Step 1: Check the environment
+
+```bash
+mdbuddy atomistic doctor          # add --json to parse it
+```
+
+AmberTools often lives in its own conda environment. If something is missing, show the user the
+install command that doctor prints, and ask before you install anything. `MDBUDDY_AMBER` points to
+the environment that has `tleap`; `MDBUDDY_PYTHON` to a Python with PDBFixer, if that is another one.
+
+## Step 2: Agree the decisions
+
+Propose the defaults in one table and ask for changes, instead of one question at a time.
+
+| Decision | Default | Notes for you |
+|---|---|---|
+| Structure | PDB ID from RCSB | `opm` for membrane proteins (already oriented), or a file |
+| Chains | all | Crystal structures often hold several copies: ask which are needed |
+| Mutations | none | `["A:L99A"]`, with the numbering of the PDB file; `A:S45SEP` for a phosphoserine |
+| pH | 7.0 | PROPKA predicts the states, see Step 4 |
+| Missing loops | `stop` | The build lists them; then choose, see below |
+| Force field and water | ff19SB + OPC; ff14SB + TIP3P with a membrane | `references/forcefields.md` explains the choices. Follow the user's earlier work or the field's habit if there is one |
+| Ligands | must be declared | SMILES in the right protonation state and its charge, see below |
+| Box | cubic, 1.2 nm | `octahedron` needs about 30 % less water for a round protein |
+| Salt | 0.15 M NaCl + neutralising ions | |
+| Engines | all three | List only what the user needs |
+| Time step | 2 fs | 4 fs uses hydrogen mass repartitioning |
+
+### Ligands
+A PDB file has no hydrogens or bond orders. Read from the file alone, a benzene ring looks like
+cyclohexane. So every ligand needs a SMILES and a charge.
+
+- Give the SMILES **in the protonation state to simulate**. Many database SMILES are neutral, while
+  amidines, amines and carboxylic acids are usually charged at pH 7.
+- Show the user the SMILES and the charge and ask them to confirm it.
+- Groups the user does not want go under `structure.remove`. Usual crystallisation additives
+  (glycerol, sulfate, PEG, ...) are removed without asking, and reported.
+
+### Missing loops
+| `structure.gaps` | Meaning | When |
+|---|---|---|
+| `cap` | neutral ACE/NME caps on both sides | the usual choice when the loop is far from what is studied |
+| `build` | model the loop | short loops only (up to `max_loop` residues). Say that it is a guess. The geometry is checked and often refused for loops over about 5 residues; then model it elsewhere |
+| `charged` | charged ends | rarely right: puts two charges where there are none |
+
+## Step 3: Write the spec and build
+
+```bash
+mdbuddy atomistic init t4l --pdb-id 181l    # commented template
+mdbuddy atomistic validate t4l.yaml
+mdbuddy atomistic build t4l.yaml
+```
+
+```yaml
+mdbuddy_atomistic: 1
+name: t4l
+structure: {source: rcsb, id: 181l, remove: [HED]}
+ligands: [{resname: BNZ, smiles: "c1ccccc1", charge: 0}]
+forcefield: {protein: ff19SB, water: opc}
+solvent: {shape: octahedron, padding_nm: 1.2, salt: NaCl, concentration: 0.15}
+simulation: {engines: [gromacs, amber, openmm], temperature: 300, production_ns: 100}
+```
+
+All keys: `references/spec_reference.md`. A soluble protein takes about a minute, a drug-sized
+ligand adds a few minutes for its charges, and a membrane system takes 5 to 15 minutes, because the lipids are packed and
+relaxed.
+
+## Step 4: Explain the result
+
+Read the build output (or `report.json`) and tell the user:
+
+1. **Protonation.** Every residue listed as unusual or "close to the pH", with its pKa and what you
+   think of it. PROPKA is an estimate with an error of about 1 pH unit. If the literature says
+   otherwise, set `structure.protonation: {"A:71": GLH}` and build again.
+2. **What was changed**: rebuilt side chains, mutations, caps, modelled loops, removed groups.
+3. **Ligand parameters.** A note about parameters "borrowed from rather different atoms" means that GAFF2 had to
+   guess. Fine for a rigid pocket binder, not for a study of the ligand's conformations: say so.
+4. **Metal ions.** They are held only by charge and LJ terms. Say so if the site matters.
+5. **The energy check.** The start structure is evaluated in every engine that is installed. If they
+   disagree, the build stops, and the files must not be used. Quote the check when it passes.
+6. How to run it: the commands are in the `README.md` of the build. All three runners continue after
+   an interruption when the same command is given again.
+
+`residues.csv` translates between the original residue numbers and those in the topology, which
+count from 1. Use the original numbers when you talk to the user.
+
+## Limits: say these plainly
+
+- CHARMM36m: proteins and nucleic acids in solution only. No ligands (CGenFF) and no membranes yet.
+  Its GROMACS files must be downloaded by the user (`references/forcefields.md`).
+- No covalently bound ligands, glycans, haem or metal-organic centres. The build stops at them.
+- Membranes: flat bilayers of Lipid21 lipids.
+- No free energy, enhanced sampling or QM/MM input. CHARMM-GUI has those.
+- Loops from `gaps: build` are rough models, not predictions.
+
+If something fails, `references/troubleshooting.md` lists the usual messages.

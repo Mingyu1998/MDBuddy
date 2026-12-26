@@ -5,7 +5,7 @@
     {
       "name": "mdbuddy",
       "source": "./",
-      "description": "Reproducible Martini membrane-protein system builder for GROMACS (CHARMM-GUI Martini Maker alternative)."
+      "description": "Reproducible system builder: Martini membrane proteins for GROMACS, all-atom systems for GROMACS, AMBER and OpenMM (CHARMM-GUI alternative)."
     }
   ]
 }
