@@ -19,7 +19,8 @@ from .prepare import NUCLEOTIDES, Complex
 from .spec import DNA_FF, PROTEIN_FF, RNA_FF, SALTS, WATERS
 
 SCRIPTS = Path(__file__).parent / "scripts"
-MEMBRANE_RESIDUES = {"PC", "PE", "PGR", "PH-", "PS", "CHL", "AR", "DHA", "LAL", "MY", "OL", "PA", "ST"}
+HEAD_RESIDUES = {"PC", "PE", "PGR", "PH-", "PS"}  # Lipid21 splits a lipid into head and tail residues
+MEMBRANE_RESIDUES = HEAD_RESIDUES | {"CHL", "AR", "DHA", "LAL", "MY", "OL", "PA", "ST"}
 
 
 class AmberError(RuntimeError):
@@ -164,34 +165,46 @@ def solute_lines(cx: Complex, bonds: list, table: list[dict], work: Path, ligand
     return lines, units
 
 
-def pack_membrane(spec, cx: Complex, bonds: list, table: list[dict], work: Path, ligands: Path, lock, entry) -> dict:
-    """Pack lipids and water around the protein with packmol-memgen; the protein stays where it is."""
-    lines, units = solute_lines(cx, bonds, table, work, ligands)
-    tleap(header(spec, cx) + lines + [f"solute = combine {{ {' '.join(units)} }}", "savepdb solute solute_h.pdb",
-                                      "saveamberparm solute solute.prmtop solute.rst7"], "solute", work, lock, entry)
+def pack(spec, work: Path, solute_pdb: str, lock, entry, charmm: bool = False) -> None:
+    """Pack lipids and water around the solute with packmol-memgen; the solute stays where it is.
+
+    ``solute_pdb`` already has its hydrogens, so that the packing knows the volume the solute takes.
+    With ``charmm`` the lipids and water come out with CHARMM names, one residue per lipid.
+    """
     m, leaflets = spec.membrane, spec.leaflets
     part = lambda comp, f: ":".join(f(n, v) for n, v in comp.items())
     # packmol-memgen wants the lower leaflet first, and whole numbers as ratios
     ratio = lambda n, v: str(int(round(v * 100)))
     both = [leaflets["lower"], leaflets["upper"]]
-    cmd = [tools.need("packmol-memgen"), "--pdb", "solute_h.pdb", "--preoriented", "--notprotonate", "--keepligs", "--nocounter",
+    cmd = [tools.need("packmol-memgen"), "--pdb", solute_pdb, "--preoriented", "--notprotonate", "--keepligs", "--nocounter",
            "--lipids", "//".join(part(c, lambda n, v: n) for c in both), "--ratio", "//".join(part(c, ratio) for c in both),
            "--dist", f"{m['padding_nm'] * 10:g}", "--dist_wat", f"{m['water_nm'] * 10:g}", "--ffwat", spec.ff["water"].replace(
                "tip3pfb", "fb3").replace("tip4pfb", "fb3"), "--nloop", "20", "--nloop_all", str(m["packing_loops"]),
            "--noprogress", "--overwrite", "-o", "packed.pdb", "--log", "packmol-memgen.log"]
+    if charmm:
+        cmd.append("--charmm")
     try:
         lock.run(entry, cmd, cwd=work, log_name="packmol-memgen.out", env=tools.environment())
     except CommandError as exc:
         raise AmberError(f"packmol-memgen failed: {exc}") from exc
-    packed = split_packed(work)
+
+
+def pack_membrane(spec, cx: Complex, bonds: list, table: list[dict], work: Path, ligands: Path, lock, entry) -> dict:
+    lines, units = solute_lines(cx, bonds, table, work, ligands)
+    tleap(header(spec, cx) + lines + [f"solute = combine {{ {' '.join(units)} }}", "savepdb solute solute_h.pdb",
+                                      "saveamberparm solute solute.prmtop solute.rst7"], "solute", work, lock, entry)
+    pack(spec, work, "solute_h.pdb", lock, entry)
+    packed = split_packed(work, MEMBRANE_RESIDUES, "WAT")
     # lipids that the packing threaded through a ring, or turned into mirror images, are taken out before
     # anything is built from them
-    run_script("check_lipids.py", {"lipids": "packed_lipids.pdb", "solute": "solute_h.pdb", "output": "lipids.pdb"}, work,
-               ("scipy", "numpy"), lock, entry)
+    run_script("check_lipids.py", {"lipids": "packed_lipids.pdb", "solute": "solute_h.pdb", "output": "lipids.pdb",
+                                   "water": "packed_water.pdb", "water_output": "kept_water.pdb",
+                                   "heads": sorted(HEAD_RESIDUES)}, work, ("scipy", "numpy"), lock, entry)
+    (work / "kept_water.pdb").replace(work / "packed_water.pdb")
     return {**packed, **json.loads((work / "check_lipids_result.json").read_text())}
 
 
-def split_packed(work: Path) -> dict:
+def split_packed(work: Path, lipid_residues: set, water: str) -> dict:
     """Separate lipids and water of the packed system, and find the box."""
     packed = work / "packed.pdb"
     if not packed.is_file():
@@ -200,8 +213,8 @@ def split_packed(work: Path) -> dict:
     current = None
     for line in packed.read_text().splitlines():
         if line.startswith(("ATOM", "HETATM")):
-            name = line[17:20].strip()
-            current = lipid_lines if name in MEMBRANE_RESIDUES else water_lines if name == "WAT" else None
+            name = line[17:21].strip()  # 21 for a four-letter name such as CHARMM's POPC
+            current = lipid_lines if name in lipid_residues else water_lines if name == water else None
             if current is not None:
                 current.append(line)
                 xyz.append((float(line[30:38]), float(line[38:46]), float(line[46:54])))

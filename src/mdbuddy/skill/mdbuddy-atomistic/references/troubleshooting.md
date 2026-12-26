@@ -14,6 +14,7 @@
 | "pairs of atoms are still closer than 1.2 A" | The listed contacts could not be relaxed away. If both atoms are held, the structure itself has the clash; otherwise try more `membrane.packing_loops` |
 | "overlaps are left in the membrane" | More `membrane.packing_loops` or `membrane.padding_nm` |
 | "the engines do not agree on the energy" | Do not use the files. Report the system as a bug |
+| "the packed ... molecules do not all have the same atoms" | The packing wrote copies of a lipid that differ, which one topology cannot describe. Report it with the build's `mdbuddy.lock.json` |
 | "this copy of the CHARMM36 force field has the same dihedral line twice" | It was edited. Download the original |
 | "no room for N ions" | Larger `solvent.padding_nm` |
 

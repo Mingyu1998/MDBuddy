@@ -103,7 +103,7 @@ def _build(spec, out: Path, lock: Lock, check: bool, log: Callable[[str], None])
     work = out / "05_topology"
     work.mkdir(exist_ok=True)
     if spec.family == "charmm":
-        built = charmm.build(spec, cx, bonds, table, work, lock, entry)
+        built = charmm.build(spec, cx, bonds, table, work, lock, entry, log)
         lock.data["forcefield_files"].append(built["forcefield"])
     else:
         packed = {}

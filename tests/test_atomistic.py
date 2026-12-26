@@ -72,7 +72,8 @@ def test_template_is_valid():
     ({"forcefield": {"protein": "charmm36m", "water": "opc"}}, "cannot be used with charmm36m"),
     ({"forcefield": {"protein": "ff99"}}, "forcefield.protein: 'ff99' is not one of"),
     ({"forcefield": {"protein": "charmm36m"}, "ligands": [{"resname": "BNZ", "smiles": "c1ccccc1", "charge": 0}]}, "CGenFF"),
-    ({"forcefield": {"protein": "charmm36m"}, "system": "membrane"}, "only with an AMBER force field"),
+    ({"forcefield": {"protein": "charmm36m"}, "system": "membrane", "membrane": {"lipids": {"SOPC": 1}}}, "CHARMM36 has no lipid"),
+    ({"system": "membrane", "membrane": {"lipids": {"PSM": 1}}}, "Lipid21 has no lipid"),
     ({"structure": {"mutations": ["L99A"]}}, "CHAIN:OLD+NUMBER+NEW"),
     ({"structure": {"mutations": ["A:L99L"]}}, "changes nothing"),
     ({"structure": {"mutations": ["A:L99SEP"]}}, "phosphorylated SER"),
@@ -99,6 +100,15 @@ def test_martini_spec_is_recognised():
 def test_lipid_names():
     assert aa_spec.lipid_charge("POPC") == 0 and aa_spec.lipid_charge("DOPS") == -1 and aa_spec.lipid_charge("CHL1") == 0
     assert aa_spec.lipid_charge("PPPC") is None and aa_spec.lipid_charge("POPX") is None
+    # the two force fields cover different lipids: SOPC only in Lipid21, the sphingomyelins only in CHARMM36
+    assert aa_spec.lipid_charge("SOPC") == 0 and aa_spec.lipid_charge("SOPC", "charmm") is None
+    assert aa_spec.lipid_charge("PSM", "charmm") == 0 and aa_spec.lipid_charge("PSM") is None
+    assert aa_spec.lipid_charge("POPS", "charmm") == -1 and aa_spec.lipid_charge("CHL1", "charmm") == 0
+
+
+def test_charmm_membrane_is_allowed():
+    s = make(system="membrane", forcefield={"protein": "charmm36m"}, membrane={"lipids": {"POPC": 3, "CHL1": 1}})
+    assert s.family == "charmm" and s.ff["water"] == "tip3p" and s.leaflets["lower"] == {"POPC": 3, "CHL1": 1}
 
 
 # --- chemistry --------------------------------------------------------------------------------
@@ -398,6 +408,49 @@ def test_charmm_names_come_from_the_port(tmp_path):
     assert charmm._ion_molecule(good, "NA") == "SOD" and charmm._ion_molecule(good, "K") == "K"
     with pytest.raises(charmm.CharmmError, match="July 2020"):
         charmm._cap_names(charmm_port(tmp_path / "charmm36-b.ff", ace_carbon="CY"))
+
+
+def test_charmm_lipid_topology_is_reordered_and_restrained(tmp_path, monkeypatch):
+    """One moleculetype per kind of lipid, every copy reordered to it, and the phosphate held by a restraint."""
+    work = tmp_path / "w"
+    work.mkdir()
+    names = ["C1", "P", "O3", "C2"]
+    (work / "POPC_one.top").write_text("[ moleculetype ]\n; name nrexcl\nOther_chain_A 3\n\n[ atoms ]\n"
+                                       + "".join(f"{i + 1:>6} CTL2 1 POPC {n:>5} {i + 1} 0.0 12.0\n" for i, n in enumerate(names))
+                                       + "\n[ bonds ]\n     1     2 1\n\n#include \"x.itp\"\n")
+    (work / "POPC_one.gro").write_text("x\n4\n" + "".join(f"    1POPC{n:>5}{i + 1:5d}   0.000   0.000   0.000\n"
+                                                           for i, n in enumerate(names)) + "   1 1 1\n")
+    lines = []
+    for copy in range(2):  # the file has the atoms in another order than the topology
+        for i, name in enumerate(["C2", "O3", "C1", "P"]):
+            lines.append(atom(name, "POPC", "A", copy + 1, float(i), float(copy), 0.0).to_pdb_line(len(lines) + 1))
+        lines.append("TER")
+    (work / "lipids.pdb").write_text("\n".join(lines + ["END"]) + "\n")
+    (work / "dry.gro").write_text("x\n1\n    1ALA     CA    1   1.000   1.000   1.000\n   5 5 5\n")
+    monkeypatch.setattr(charmm, "_gmx", lambda *a, **k: "")
+    molecules, counts = charmm._lipid_topologies(make(forcefield={"protein": "charmm36m"}), work, None, None)
+    assert counts == [("POPC", 2)]
+    itp = (work / "POPC.itp").read_text()
+    assert itp.splitlines()[2].split()[0] == "POPC" and "POSRES_FC_LIPID" in itp
+    restrained = [l.split()[0] for l in itp.split("[ position_restraints ]")[1].splitlines() if l.strip()[:1].isdigit()]
+    assert restrained == ["2", "3"]  # the phosphate and the sterol oxygen, not the carbons
+    assert [l[12:16].strip() for l in molecules[1][1]] == names and [l[12:16].strip() for l in molecules[2][1]] == names
+
+
+def test_charmm_membrane_topology_puts_water_in_one_block(tmp_path):
+    """gmx genion needs one continuous block of water, so the crystal waters join the packed ones."""
+    work = tmp_path / "w"
+    work.mkdir()
+    (work / "topol.top").write_text('#include "charmm36.ff/forcefield.itp"\n#include "topol_Protein_chain_A.itp"\n'
+                                    '#include "charmm36.ff/tip3p.itp"\n\n[ system ]\nx\n\n[ molecules ]\n'
+                                    "; Compound        #mols\nProtein_chain_A 1\nSOL 23\n")
+    charmm._write_top(work, [("POPC", 110)], 5541)
+    text = (work / "topol.top").read_text()
+    assert text.index('"POPC.itp"') < text.index("tip3p.itp")  # the lipid is defined before the water
+    rows = [l.split() for l in text.split("[ molecules ]")[1].splitlines() if l.split() and not l.startswith(";")]
+    assert rows == [["Protein_chain_A", "1"], ["POPC", "110"], ["SOL", "5541"]]
+    charmm._write_top(work, [("POPC", 110)], 5541)  # again: the include is not added twice
+    assert (work / "topol.top").read_text().count('"POPC.itp"') == 1
 
 
 def test_charmm_force_field_must_be_given(tmp_path, monkeypatch):
