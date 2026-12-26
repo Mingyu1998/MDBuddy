@@ -261,7 +261,7 @@ def solvate(spec, cx: Complex, bonds: list, table: list[dict], work: Path, ligan
         # middle of the box it is given, so coordinates written back into the packed files would be moved twice
         relaxed = "relaxed.npz"
         run_script("relax_membrane.py", {"prmtop": "solvated.prmtop", "rst7": "solvated.rst7", "output": relaxed,
-                                         "free_residues": sorted(MEMBRANE_RESIDUES | {"WAT"}), "steps": 800},
+                                         "free_residues": sorted(MEMBRANE_RESIDUES | {"WAT"}), "steps": 400, "rounds": 8},
                    work, ("openmm", "scipy"), lock, entry)
     cation, anion = SALTS[spec.solvent["salt"]]
     config = {"prmtop": "solvated.prmtop", "rst7": "solvated.rst7", "coordinates": relaxed, "seed": spec.seed,

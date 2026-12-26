@@ -261,7 +261,7 @@ def _membrane(spec, work: Path, source: Path, crystal_waters: list, lock, entry,
     (work / "relax.top").write_text(re.sub(r"(?ms)^\[ nonbond_params \].*?(?=^\[ )", "", flat))
     run_script("relax_membrane.py", {"top": "relax.top", "gro": "system.gro", "gro_out": "system.gro",
                                      "include_dir": str(work), "output": "relaxed.npz", "free_residues": names + ["SOL"],
-                                     "steps": 500}, work, ("openmm", "scipy"), lock, entry)
+                                     "steps": 400, "rounds": 8}, work, ("openmm", "scipy"), lock, entry)
     for line in (work / "relax_membrane.log").read_text().splitlines():
         if line.startswith("energy") or "closer than" in line:
             log(f"    {line}")
