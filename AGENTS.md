@@ -32,8 +32,8 @@ For **all-atom** systems (GROMACS, AMBER, OpenMM) follow `skills/mdbuddy-atomist
 - All-atom rules: never guess chemistry (stop and list the choices), and never loosen `build.TOLERANCE` to make a build pass.
   A difference between engines has a cause; so far it was always a real one. New force fields, waters or box shapes need a
   build in which all three engines agree.
-- Ligands: `scripts/ligand_common.py` holds what both families share. `cgenff.py` was compared with pdb2gmx for the 565 CGenFF model
-  residues of the July 2017 port that both can read; repeat that when it changes. A step that runs a QM program would go
+- Ligands: `scripts/ligand_common.py` holds what both families share. `cgenff.py` was compared with pdb2gmx for the CGenFF model
+  residues that both can read (565 in the July 2017 port, 591 in the one of February 2026 with CGenFF 5.0); repeat that when it changes. A step that runs a QM program would go
   between `qm/request.json` (written by every build) and `ligands: qm:` in the spec (see `ligands.py`).
 - `skills/`: the agent skills `mdbuddy` and `mdbuddy-atomistic` (SKILL.md + references), canonical copies. After editing them
   run `python tools/sync_skill.py` (mirrors them to `.agents/skills` and `src/mdbuddy/skill`; a test checks they match).

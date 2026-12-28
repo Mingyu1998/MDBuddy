@@ -281,27 +281,30 @@ def test_without_a_stream_file_the_build_explains_what_to_do(tmp_path, monkeypat
     assert "missing for BNZ, TOL" in str(exc.value) and "TOL.mol2" in str(exc.value) and "cgenff: BNZ.str" in str(exc.value)
 
 
-def test_ligands_go_between_the_ions_and_the_water(tmp_path):
+def test_ligands_and_crystal_waters_go_behind_the_ions(tmp_path):
     work, folder = tmp_path / "w", tmp_path / "lig"
     (folder / "BNZ").mkdir(parents=True)
     work.mkdir()
     row = lambda n, res, name, i: f"{n:>5}{res:<5}{name:>5}{i:>5}{1.0:8.3f}{1.0:8.3f}{1.0:8.3f}"
-    (work / "dry.gro").write_text("\n".join(["t", "4", row(1, "ALA", "CA", 1), row(2, "GLY", "CA", 2), row(3, "SOD", "SOD", 3),
-                                             row(6, "SOL", "OW", 4), "   5 5 5"]) + "\n")
+    (work / "dry.gro").write_text("\n".join(["t", "3", row(1, "ALA", "CA", 1), row(2, "GLY", "CA", 2), row(3, "SOD", "SOD", 3),
+                                             "   5 5 5"]) + "\n")
     (work / "topol.top").write_text('#include "charmm36.ff/forcefield.itp"\n#include "charmm36.ff/tip3p.itp"\n[ system ]\nx\n\n'
-                                    "[ molecules ]\n; c\nProtein_chain_A 1\nIon_chain_Z 1\nSOL 1\n")
+                                    "[ molecules ]\n; c\nProtein_chain_A 1\nIon_chain_Z 1\n")
     (folder / "BNZ" / "BNZ.itp").write_text("x\n")
     (folder / "BNZ" / "BNZ_coordinates.json").write_text(json.dumps({"names": ["C1", "H1"], "copies": [
         [[10.0, 0, 0], [11.0, 0, 0]], [[20.0, 0, 0], [21.0, 0, 0]]]}))
     cx = prepare.Complex([[atom("CA", "ALA", "A", 1), atom("CA", "GLY", "A", 2)]],
-                         [[atom("C1", "BNZ", "A", 7)], [atom("C1", "BNZ", "A", 8)]], [atom("NA", "NA", "A", 9)])
-    charmm._add_ligands(cx, work, folder, 3)
+                         [[atom("C1", "BNZ", "A", 7)], [atom("C1", "BNZ", "A", 8)]], [atom("NA", "NA", "A", 9)],
+                         [atom("O", "HOH", "A", 10, 30.0)])
+    charmm._add_molecules(cx.ligands, cx.waters, work, folder, 3)
     rows = (work / "dry.gro").read_text().splitlines()
-    assert rows[1] == "8" and [l[:10].split()[0] for l in rows[2:-1]] == ["1ALA", "2GLY", "3SOD", "4BNZ", "4BNZ", "5BNZ", "5BNZ", "6SOL"]
-    assert rows[5][20:28].strip() == "1.000" and rows[7][20:28].strip() == "2.000" and rows[-2][15:20] == "    8"
+    assert rows[1] == "10" == rows[-2][15:20].strip()
+    assert [l[:10].split()[0] for l in rows[2:-1]] == ["1ALA", "2GLY", "3SOD", "4BNZ", "4BNZ", "5BNZ", "5BNZ"] + ["6SOL"] * 3
+    assert [l[20:28].strip() for l in (rows[5], rows[7], rows[9])] == ["1.000", "2.000", "3.000"]
     text = (work / "topol.top").read_text()
     assert text.index('"BNZ.itp"') < text.index("tip3p.itp")
-    assert [l.split()[0] for l in text.split("#mols\n")[1].splitlines()] == ["Protein_chain_A", "Ion_chain_Z", "BNZ", "BNZ", "SOL"]
+    assert [l.split() for l in text.split("#mols\n")[1].splitlines()] == [
+        ["Protein_chain_A", "1"], ["Ion_chain_Z", "1"], ["BNZ", "1"], ["BNZ", "1"], ["SOL", "1"]]
     # residues.csv has to count in the same order
     assert [r["resname"] for r in amber.numbered(cx, ions_first=True)[1]] == ["ALA", "GLY", "NA", "BNZ", "BNZ"]
     assert [r["resname"] for r in amber.numbered(cx)[1]] == ["ALA", "GLY", "BNZ", "BNZ", "NA"]
@@ -327,6 +330,16 @@ def test_the_order_of_an_improper_counts():
             "[ dihedrals ]\n1 2 3 4 2 ; improper\n3 4 2 1 2\n1 2 3 4 9\n1 2 3 4 2 0.0 5.0\n")
     rows = charmm_convert.explicit_impropers(text).split("[ dihedrals ]\n")[1].splitlines()
     assert rows == ["1 2 3 4 2 0.0 1004.16", "3 4 2 1 2 0.0 167.36", "1 2 3 4 9", "1 2 3 4 2 0.0 5.0"]
+
+
+def test_chain_ends_are_chosen_by_name():
+    menu = lambda *names: {n: str(i) for i, n in enumerate(names)}
+    assert charmm._terminus("start", "MET", menu("MET1", "NH3+", "NH2", "5TER", "None")) == "1"
+    assert charmm._terminus("start", "GLY", menu("NH3+", "GLY-NH3+", "None")) == "1"
+    assert charmm._terminus("start", "PRO", menu("PRO-NH2+", "NH3+")) == "0"
+    assert charmm._terminus("end", "LYS", menu("COOH", "COO-", "3TER")) == "1"
+    assert charmm._terminus("start", "DA", menu("NH3+", "5TER")) == "1" and charmm._terminus("end", "U", menu("COO-", "3TER")) == "1"
+    assert charmm._terminus("start", "ACE", menu("NH3+", "None")) == "1" and charmm._terminus("end", "LIG", {}) == "0"
 
 
 def test_restraints_of_a_single_chain_can_be_scaled(tmp_path):

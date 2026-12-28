@@ -30,7 +30,8 @@ forcefield: {protein: charmm36m, charmm_dir: ~/forcefields/charmm36-jul2022.ff}
 
 A stream file that was made from another mol2 file works too: atoms are matched by name, or else by their connections.
 MDBuddy then checks charge, elements and atom types, and stops if a parameter is in neither the stream file nor the
-CHARMM36 port. It says so if the two are for different versions of CGenFF.
+CHARMM36 port. It says so if the two are for different versions of CGenFF: the stream file names its version in the first lines,
+and the newer ports exist for more than one (`..._cgenff-4.6.ff`, `..._cgenff-5.0.ff`). Take the port that matches.
 
 **Lone pairs.** From version 4, CGenFF puts a massless charge next to aromatic Cl, Br and I. GROMACS and OpenMM have it; the
 translation to AMBER cannot carry it, so the build asks you to leave `amber` out of `simulation.engines`.

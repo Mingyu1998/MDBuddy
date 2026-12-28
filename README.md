@@ -298,12 +298,14 @@ CHARMM36 lipids.
 | KcsA in POPC/CHL1 + POPE/POPG | OPM 1BL8, hydrophobic placement, Lipid21, 165 lipids, 49034 atoms | the whole ladder in GROMACS, AMBER and OpenMM; the box held at 7.50 x 7.50 x 8.95 nm |
 | Bacteriorhodopsin in POPC | 1C3W, **CHARMM36m and CHARMM36 lipids**, caps on a missing loop, 110 lipids, 34841 atoms | the whole ladder in GROMACS and AMBER, no LINCS warnings; the box held at 6.81 x 6.81 x 8.37 nm |
 | The same as the OPM trimer | 192 lipids, 79765 atoms | built and checked |
-| T4 lysozyme L99A + p-xylene | GAFF2 with ff19SB, and **CGenFF with CHARMM36m**, octahedral box | built and checked |
+| T4 lysozyme + benzene, CHARMM36m | PDB 181L, **CGenFF ligand**, crystal waters and ions, octahedral box; ports of July 2022 and February 2026 | built and checked |
+| T4 lysozyme L99A + p-xylene | GAFF2 with ff19SB, and CGenFF with CHARMM36m (July 2017 port) | built and checked; CGenFF through equilibration (shortened) in GROMACS |
+| B-DNA dodecamer, CHARMM36m | 4C64 | built and checked |
 | Peptide + 3-cyanopyridine, acetamide, benzamidinium | GAFF2 and CGenFF, in water and in POPC; some charges and torsions from `qm` files | built and checked; short runs with CGenFF in GROMACS and AMBER |
 | Peptide + chlorobenzene | CGenFF with a lone pair on the chlorine; GROMACS and OpenMM only | built and checked; short run in GROMACS |
 
-The CGenFF ligands above use stream files written from model residues of the July 2017 CHARMM36 port. A stream file from the
-CGenFF program itself has not been tested yet.
+The CGenFF ligands above use stream files written from model residues of the CHARMM36 port. A stream file from the CGenFF
+program itself has not been tested yet.
 
 The Martini builder is tested end-to-end with the real tools (martinize2 0.15.0, COBY 1.0.15, PDBFixer/OpenMM 8)
 and, for everything below, with **GROMACS 2021.4**: `gmx grompp -maxwarn 0` plus minimisation and
