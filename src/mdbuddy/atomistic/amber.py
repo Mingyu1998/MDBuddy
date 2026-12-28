@@ -73,8 +73,10 @@ def tleap(lines: list[str], name: str, work: Path, lock, entry) -> str:
     return text
 
 
-def numbered(cx: Complex) -> tuple[list[list], list[dict]]:
-    """The segments with residues numbered from 1, as tleap will do, and the table back to the original numbers."""
+def numbered(cx: Complex, ions_first: bool = False) -> tuple[list[list], list[dict]]:
+    """The segments with residues numbered from 1, as tleap will do, and the table back to the original numbers.
+
+    CHARMM systems have the ions of the structure before the ligands."""
     segments, table, n = [], [], 0
     for seg in cx.segments:
         out, last = [], None
@@ -86,10 +88,8 @@ def numbered(cx: Complex) -> tuple[list[list], list[dict]]:
                 last = k
             out.append(replace(a, resid=n, icode="", chain=" "))
         segments.append(out)
-    for l in cx.ligands:
-        n += 1
-        table.append({"new": n, "chain": l[0].chain, "resid": l[0].resid, "icode": l[0].icode, "resname": l[0].resname})
-    for a in cx.ions:
+    ligands, ions = [l[0] for l in cx.ligands], list(cx.ions)
+    for a in ions + ligands if ions_first else ligands + ions:
         n += 1
         table.append({"new": n, "chain": a.chain, "resid": a.resid, "icode": a.icode, "resname": a.resname})
     return segments, table
@@ -100,24 +100,6 @@ def _pdb(path: Path, groups: list[list]) -> None:
     for g in groups:
         lines += [a.to_pdb_line(len(lines) + 1 + i) for i, a in enumerate(g)] + ["TER"]
     path.write_text("\n".join(lines + ["END"]) + "\n")
-
-
-def ligand_parameters(spec, cx: Complex, work: Path, lock, entry) -> list[dict]:
-    out = []
-    for lig in spec.ligands:
-        name = lig["resname"]
-        copies = [l for l in cx.ligands if l[0].resname.upper() == name]
-        folder = work / name
-        folder.mkdir(parents=True, exist_ok=True)
-        files = []
-        for i, atoms in enumerate(copies, 1):
-            files.append(f"{name}_{i}.pdb")
-            lines = [replace(a, record="HETATM").to_pdb_line(n) for n, a in enumerate(atoms, 1)]
-            (folder / files[-1]).write_text("\n".join(lines + ["END"]) + "\n")
-        run_script("ligand.py", {"resname": name, "smiles": lig["smiles"], "charge": lig["charge"],
-                                 "forcefield": spec.ff["ligand"], "copies": files}, folder, ("rdkit",), lock, entry)
-        out.append(json.loads((folder / f"{name}_result.json").read_text()))
-    return out
 
 
 def header(spec, cx: Complex) -> list[str]:
@@ -154,7 +136,8 @@ def solute_lines(cx: Complex, bonds: list, table: list[dict], work: Path, ligand
         counts[name] = counts.get(name, 0) + 1
         folder = f"../{ligands.name}/{name}"
         if counts[name] == 1:
-            lines.insert(0, f"loadamberparams {folder}/{name}.frcmod")
+            fitted = sorted((ligands / name).glob(f"{name}_qm_parameters.*"))  # the last one that is loaded counts
+            lines[:0] = [f"loadamberparams {folder}/{f}" for f in [f"{name}.frcmod", *(f.name for f in fitted)]]
         unit = f"L{len(units)}"
         lines.append(f"{unit} = loadmol2 {folder}/{name}_{counts[name]}.mol2")
         units.append(unit)

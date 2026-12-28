@@ -9,7 +9,12 @@
 | "the structure has N heavy atoms, the SMILES M" | Atoms are missing in the structure, or it is another molecule |
 | "the stereochemistry in the structure differs from the SMILES" | Take the isomeric SMILES of this very ligand |
 | "the rebuilt structure has wrong stereochemistry" | PDBFixer's loop builder made D-amino acids or cis bonds. Model the loop elsewhere (AlphaFold, Modeller, SWISS-MODEL) and give that structure as the input, or use `gaps: cap` |
-| "gaff2 has no parameters for ..." | Unusual chemistry; it needs quantum-chemical fitting. Do not guess parameters |
+| "gaff2 has no parameters for ..." | Unusual chemistry; it needs quantum-chemical fitting. Do not guess parameters. Give the result under `qm: parameters`, see `ligands.md` |
+| "CHARMM36m takes ligand parameters from the CGenFF program" | Not an error in the spec: the mol2 files are ready for the CGenFF server, see `ligands.md` |
+| "the stream file describes another molecule than the SMILES" | It was made for another protonation state, tautomer or molecule. Upload the mol2 file that the build wrote |
+| "neither the stream file nor ... has parameters for" | The stream file and the CHARMM36 port are for different versions of CGenFF. Use the newest of both |
+| "CGenFF gives its halogens a lone pair" | Leave `amber` out of `simulation.engines` |
+| "these parameters in ... fit no atoms of the ligand" | The atom types in the file from quantum chemistry differ from those in `qm/request.json` |
 | "tleap could not build the topology" | The lines from tleap name the residue. Common: atoms with unusual names |
 | "pairs of atoms are still closer than 1.2 A" | The listed contacts could not be relaxed away. If both atoms are held, the structure itself has the clash; otherwise try more `membrane.packing_loops` |
 | "overlaps are left in the membrane" | More `membrane.packing_loops` or `membrane.padding_nm` |

@@ -51,6 +51,7 @@ name = os.environ.get("OPENMM_PLATFORM")
 sim = app.Simulation(topology, system, integrator, *([mm.Platform.getPlatformByName(name)] if name else []))
 print("platform:", sim.context.getPlatform().getName(), flush=True)
 sim.context.setPositions(positions)
+sim.context.computeVirtualSites()
 
 previous = None
 for s in cfg["stages"]:

@@ -25,13 +25,16 @@ For **all-atom** systems (GROMACS, AMBER, OpenMM) follow `skills/mdbuddy-atomist
   `study` (comparison studies: variants, replicas, run scripts) and `compare` (their statistics),
   `viewer` (HTML placement viewer), `mcp_server` (stdlib MCP server), `cli`.
 - `src/mdbuddy/atomistic/`: the all-atom builder, separate from the Martini pipeline. `spec` (schema, force field and water
-  tables), `chemistry` (mutations, protonation, disulfides), `prepare` (cleaning, gaps, caps, repair), `amber` (tleap) and
-  `charmm` (pdb2gmx), `engines` (run files), `build` (stages, energy comparison), `tools` (finds AmberTools and a Python
-  with the needed packages). `scripts/` are stand-alone programs: they are copied into each build and run with that
-  Python, and must not import mdbuddy.
+  tables), `chemistry` (mutations, protonation, disulfides), `prepare` (cleaning, gaps, caps, repair), `ligands` (GAFF, CGenFF,
+  results of quantum chemistry), `amber` (tleap) and `charmm` (pdb2gmx), `engines` (run files), `build` (stages, energy
+  comparison), `tools` (finds AmberTools and a Python with the needed packages). `scripts/` are stand-alone programs: they are
+  copied into each build and run with that Python, and must not import mdbuddy.
 - All-atom rules: never guess chemistry (stop and list the choices), and never loosen `build.TOLERANCE` to make a build pass.
   A difference between engines has a cause; so far it was always a real one. New force fields, waters or box shapes need a
   build in which all three engines agree.
+- Ligands: `scripts/ligand_common.py` holds what both families share. `cgenff.py` was compared with pdb2gmx for the 565 CGenFF model
+  residues of the July 2017 port that both can read; repeat that when it changes. A step that runs a QM program would go
+  between `qm/request.json` (written by every build) and `ligands: qm:` in the spec (see `ligands.py`).
 - `skills/`: the agent skills `mdbuddy` and `mdbuddy-atomistic` (SKILL.md + references), canonical copies. After editing them
   run `python tools/sync_skill.py` (mirrors them to `.agents/skills` and `src/mdbuddy/skill`; a test checks they match).
   Keep it in sync with CLI flags and spec keys, and keep SKILL.md agent-neutral.

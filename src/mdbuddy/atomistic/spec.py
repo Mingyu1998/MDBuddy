@@ -90,7 +90,7 @@ DEFAULTS: dict[str, Any] = {
     "forcefield": {
         "protein": None,
         "water": None,
-        "ligand": "gaff2",
+        "ligand": None,
         "dna": "OL21",
         "rna": "OL3",
         "charmm_dir": None,
@@ -126,11 +126,13 @@ NUMBERS = {  # key: (lowest, highest, hint)
 }
 CHOICES = {
     "system": SYSTEMS, "structure.source": SOURCES, "structure.gaps": GAPS, "structure.termini": TERMINI,
-    "forcefield.protein": tuple(PROTEIN_FF), "forcefield.ligand": ("gaff2", "gaff"),
+    "forcefield.protein": tuple(PROTEIN_FF), "forcefield.ligand": ("gaff2", "gaff", "cgenff"),
     "forcefield.dna": tuple(DNA_FF), "forcefield.rna": tuple(RNA_FF),
     "solvent.shape": SHAPES, "solvent.salt": tuple(SALTS), "simulation.timestep_fs": (1, 2, 4),
     "membrane.topology": ("positive_inside", "as_found", "flip"),
 }
+LIGAND_KEYS = ("resname", "smiles", "charge", "cgenff", "qm")
+QM_KEYS = ("charges", "parameters")  # results of quantum-chemical work, which replace the automatic values
 _NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 
 
@@ -211,6 +213,10 @@ class AtomisticSpec:
             out.append(f"{ff} was developed with {best}; you chose {water}")
         if self.is_membrane and self.family == "amber" and water != "tip3p":
             out.append(f"Lipid21 was developed with tip3p; you chose {water}")
+        waiting = [lig["resname"] for lig in self.ligands if self.family == "charmm" and not lig.get("cgenff")]
+        if waiting:
+            out.append(f"{', '.join(waiting)}: no CGenFF stream file given (ligands: cgenff). Without the cgenff program on this "
+                       "computer, the build writes the mol2 file for the CGenFF server and stops there")
         if self.sim["timestep_fs"] == 4:
             out.append("4 fs steps: hydrogen masses are raised to 3 u (hydrogen mass repartitioning)")
         return out
@@ -293,14 +299,15 @@ def _check_ligands(d: dict, problems: list[str]) -> None:
         problems.append("ligands: should be a list of ligands, each with resname, smiles and charge")
         d["ligands"] = []
     seen = set()
+    charmm = PROTEIN_FF.get(d["forcefield"]["protein"], {}).get("family") == "charmm"
     for i, lig in enumerate(d["ligands"]):
         at = f"ligands[{i}]"
         if not isinstance(lig, dict):
             problems.append(f"{at}: should have resname, smiles and charge")
             continue
         for key in lig:
-            if key not in ("resname", "smiles", "charge"):
-                problems.append(unknown_key(f"{at}.", key, ("resname", "smiles", "charge")))
+            if key not in LIGAND_KEYS:
+                problems.append(unknown_key(f"{at}.", key, LIGAND_KEYS))
         name = lig.get("resname")
         if not isinstance(name, str) or not re.match(r"^[A-Za-z0-9]{1,3}$", name):
             problems.append(f"{at}.resname: {name!r} should be the 1-3 letter residue name used in the structure "
@@ -315,6 +322,17 @@ def _check_ligands(d: dict, problems: list[str]) -> None:
                             "read from it. Write the SMILES in the protonation state you want to simulate")
         if not isinstance(lig.get("charge"), int) or isinstance(lig.get("charge"), bool):
             problems.append(f"{at}.charge: needed (a whole number). It is compared with the SMILES to catch mistakes")
+        if lig.get("cgenff") is not None:
+            if not isinstance(lig["cgenff"], str):
+                problems.append(f"{at}.cgenff: {lig['cgenff']!r} should be the stream file (.str) from the CGenFF program")
+            elif not charmm:
+                problems.append(f"{at}.cgenff: CGenFF belongs with charmm36m. AMBER force fields use GAFF, which MDBuddy assigns "
+                                "itself; leave it out")
+        qm = lig.get("qm")
+        if qm is not None and not (isinstance(qm, dict) and qm and all(isinstance(v, str) for v in qm.values())):
+            problems.append(f"{at}.qm: {qm!r} should name result files: {{charges: FILE, parameters: FILE}}, or one of the two")
+        elif qm:
+            problems += [unknown_key(f"{at}.qm.", key, QM_KEYS) for key in qm if key not in QM_KEYS]
 
 
 def _check_structure(d: dict, problems: list[str]) -> None:
@@ -384,6 +402,8 @@ def from_dict(user: dict, source_path: Optional[Path] = None) -> AtomisticSpec:
     known = isinstance(ff["protein"], str) and ff["protein"] in PROTEIN_FF
     if known and ff["water"] is None:
         ff["water"] = PROTEIN_FF[ff["protein"]]["water"]
+    if ff["ligand"] is None:
+        ff["ligand"] = "cgenff" if known and PROTEIN_FF[ff["protein"]]["family"] == "charmm" else "gaff2"
     for key, allowed in CHOICES.items():
         if _value(d, key) not in allowed:
             problems.append(f"{key}: {_value(d, key)!r} is not one of {', '.join(map(str, allowed))}")
@@ -397,10 +417,9 @@ def from_dict(user: dict, source_path: Optional[Path] = None) -> AtomisticSpec:
         if ff["water"] not in allowed:
             problems.append(f"forcefield.water: {ff['water']!r} cannot be used with {ff['protein']}; "
                             f"choose from {', '.join(allowed)}")
-        if family == "charmm":
-            if d["ligands"]:
-                problems.append("ligands: CHARMM36m needs CGenFF parameters, which MDBuddy cannot make yet. "
-                                "Use an AMBER force field (ff19SB or ff14SB) with GAFF2")
+        if (ff["ligand"] == "cgenff") != (family == "charmm"):
+            problems.append(f"forcefield.ligand: {ff['ligand']} does not belong with {ff['protein']}; "
+                            + ("CHARMM36m uses cgenff" if family == "charmm" else "AMBER force fields use gaff2 or gaff"))
     engines = d["simulation"]["engines"]
     if not (isinstance(engines, list) and engines and all(e in ENGINES for e in engines)):
         problems.append(f"simulation.engines: {engines!r} should be a list with any of {', '.join(ENGINES)}")
@@ -440,7 +459,7 @@ structure:
   gaps: stop              # missing loops: stop | cap | build | charged
 
 # ligands:                # SMILES in the protonation state to simulate, and its charge
-#   - {{resname: BNZ, smiles: "c1ccccc1", charge: 0}}
+#   - {{resname: BNZ, smiles: "c1ccccc1", charge: 0}}   # charmm36m also needs cgenff: BNZ.str
 
 forcefield:
   protein: ff19SB         # ff19SB | ff14SB | ff15ipq | fb15 | charmm36m

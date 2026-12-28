@@ -14,6 +14,7 @@ from ..provenance import CommandError, Lock
 from ..tools import ToolError
 from ..workspace import LOCK, WorkspaceError, clear_previous_build
 from . import amber, charmm, chemistry, engines, prepare, tools
+from . import ligands as ligand_stage
 from .charmm import CharmmError
 from .references import for_spec
 
@@ -25,10 +26,15 @@ TOLERANCE = {"bonds and angles": (3.0, 3e-4), "dihedrals": (3.0, 3e-4), "correct
 
 def build(spec, force: bool = False, check: bool = True, log: Callable[[str], None] = print) -> dict:
     out = spec.output_dir()
+    ligand_files = ligand_stage.files(spec)
+    missing = [str(p) for p in ligand_files if not p.is_file()]
+    if missing:
+        raise BuildError("ligands: these files do not exist: " + ", ".join(missing))
     if out.exists() and any(out.iterdir()):
         if not force:
             raise BuildError(f"{out} already exists; use --force to build it again, or change `name`")
-        sources = [spec.source_path] + ([spec.resolve_path(spec.structure["path"])] if spec.structure["path"] else [])
+        sources = [spec.source_path, *ligand_files]
+        sources += [spec.resolve_path(spec.structure["path"])] if spec.structure["path"] else []
         if any(p and out in p.resolve().parents for p in sources):
             raise BuildError(f"{out} contains files that the build needs as input; choose another output_dir")
         clear_previous_build(out)
@@ -39,7 +45,7 @@ def build(spec, force: bool = False, check: bool = True, log: Callable[[str], No
     (out / "spec.resolved.yaml").write_text(spec.to_yaml())
     try:
         return _build(spec, out, lock, check, log)
-    except (amber.AmberError, CharmmError, prepare.PrepareError, chemistry.ChemistryError, CommandError, ToolError,
+    except (amber.AmberError, CharmmError, ligand_stage.LigandError, prepare.PrepareError, chemistry.ChemistryError, CommandError, ToolError,
             fetch.FetchError, WorkspaceError) as exc:
         raise BuildError(str(exc)) from exc
 
@@ -80,7 +86,7 @@ def _build(spec, out: Path, lock: Lock, check: bool, log: Callable[[str], None])
     _say_protonation(states, bonds, spec.structure["ph"], log)
     lock.finish(entry, [], out)
 
-    _, table = amber.numbered(cx)
+    _, table = amber.numbered(cx, ions_first=spec.family == "charmm")
     with open(out / "residues.csv", "w", newline="") as fh:
         w = csv.DictWriter(fh, ["new", "chain", "resid", "icode", "resname"])
         w.writeheader()
@@ -90,10 +96,11 @@ def _build(spec, out: Path, lock: Lock, check: bool, log: Callable[[str], None])
     if spec.ligands:
         log("[ligands]")
         entry = lock.stage("ligands")
-        report["ligands"] = amber.ligand_parameters(spec, cx, ligands, lock, entry)
+        report["ligands"] = ligand_stage.parameters(spec, cx, ligands, lock, entry)
         for l in report["ligands"]:
             log(f"    {l['resname']}: {l['copies']} x {l['smiles']}, charge {l['charge']:+d}, {l['forcefield']}, "
-                f"highest parameter penalty {l['highest_penalty']:g}")
+                f"highest parameter penalty {l['highest_penalty']:g}"
+                + (f", highest charge penalty {l['highest_charge_penalty']:g}" if "highest_charge_penalty" in l else ""))
             for n in l["notes"]:
                 log(f"    NOTE {l['resname']}: {n}")
         lock.finish(entry, [], out)
@@ -103,7 +110,7 @@ def _build(spec, out: Path, lock: Lock, check: bool, log: Callable[[str], None])
     work = out / "05_topology"
     work.mkdir(exist_ok=True)
     if spec.family == "charmm":
-        built = charmm.build(spec, cx, bonds, table, work, lock, entry, log)
+        built = charmm.build(spec, cx, bonds, table, work, ligands, lock, entry, log)
         lock.data["forcefield_files"].append(built["forcefield"])
     else:
         packed = {}
@@ -294,7 +301,7 @@ def _check(spec, out: Path, lock, entry, log) -> dict:
     work.mkdir(exist_ok=True)
     nb = engines.nonbonded(spec.family)
     box = json.loads((out / "05_topology" / "convert_result.json").read_text())["box_A"]
-    config = {"engines": able, "cutoff_nm": nb["cutoff_nm"], "switch_nm": nb["switch_nm"], "gmx": gmx, "sander": sander,
+    config = {"engines": able, "cutoff_nm": nb["cutoff_nm"], "gmx": gmx, "sander": sander,
               "grid": [_good_grid(b) for b in box[:3]],
               "openmm_dir": "../openmm",
               "files": {"gro": "../gromacs/system.gro", "top": "../gromacs/topol.top", "prmtop": "../amber/system.prmtop",
