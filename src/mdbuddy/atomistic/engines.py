@@ -114,8 +114,11 @@ def write_gromacs(spec, folder: Path, family: str, build: Path) -> None:
     if family == "charmm":
         # every file the topology includes and that the build itself wrote: the protein chains, the lipids
         included = [build / name for name in re.findall(r'(?m)^#include "([^/"]+\.itp)"', (build / "topol.top").read_text())]
-        for f in [build / "topol.top", *(p for p in included if p.is_file())]:
+        topologies = [build / "topol.top", *(p for p in included if p.is_file())]
+        for f in topologies:
             shutil.copyfile(f, folder / f.name)
+        # afterwards, because the topology of a single chain includes its restraint file itself
+        for f in topologies:
             for posre, text in _split_posre(f, build).items():
                 (folder / posre).write_text(text)
         shutil.copytree(build / "charmm36.ff", folder / "charmm36.ff", dirs_exist_ok=True)

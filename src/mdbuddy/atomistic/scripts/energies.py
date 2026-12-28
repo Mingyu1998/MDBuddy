@@ -2,8 +2,11 @@
 
 usage: python energies.py energies.json      (written by MDBuddy)
 
-All engines get the same cut-off, PME accuracy and no long-range LJ correction. The energies are grouped so
-that they can be compared: engines split them differently (e.g. Urey-Bradley terms, 1-4 pairs).
+All engines get the same cut-off, PME accuracy and no long-range LJ correction. The LJ energy is cut off plainly here,
+also for CHARMM: GROMACS' force switch is not the same function as CHARMM's, which AMBER and OpenMM use, and the two differ
+by about 0.01 kJ/mol per water molecule. This is about the parameters in the files, which have to agree exactly.
+The energies are grouped so that they can be compared: engines split them differently (e.g. Urey-Bradley
+terms, 1-4 pairs).
 """
 import json
 import os
@@ -12,7 +15,7 @@ import subprocess
 import sys
 
 cfg = json.load(open(sys.argv[1]))
-rc, switch = cfg["cutoff_nm"], cfg["switch_nm"]
+rc = cfg["cutoff_nm"]
 result = {}
 
 
@@ -29,9 +32,8 @@ def run(cmd, log, output=None, **kw):
 def gromacs():
     mdp = {"integrator": "md", "nsteps": 0, "cutoff-scheme": "Verlet", "rlist": rc, "verlet-buffer-tolerance": -1,
            "coulombtype": "PME", "rcoulomb": rc, "coulomb-modifier": "None", "fourierspacing": 0.08, "pme-order": 6,
-           "ewald-rtol": 1e-6, "vdwtype": "Cut-off", "rvdw": rc, "DispCorr": "no", "constraints": "none",
-           "continuation": "yes", "nstcalcenergy": 1, "nstenergy": 1}
-    mdp.update({"vdw-modifier": "Force-switch", "rvdw-switch": switch} if switch else {"vdw-modifier": "None"})
+           "ewald-rtol": 1e-6, "vdwtype": "Cut-off", "rvdw": rc, "vdw-modifier": "None", "DispCorr": "no",
+           "constraints": "none", "continuation": "yes", "nstcalcenergy": 1, "nstenergy": 1}
     open("energies.mdp", "w").write("".join(f"{k} = {v}\n" for k, v in mdp.items()))
     gmx, d = cfg["gmx"], cfg["files"]
     run([gmx, "grompp", "-f", "energies.mdp", "-c", d["gro"], "-p", d["top"], "-o", "e.tpr", "-po", "e.mdout.mdp"],
@@ -55,9 +57,8 @@ def gromacs():
 
 def amber():
     grid = " ".join(f"nfft{i + 1}={n}," for i, n in enumerate(cfg["grid"]))
-    fswitch = f"fswitch={switch * 10}," if switch else ""
     open("energies.in", "w").write("single point\n&cntrl\n imin=0, nstlim=0, irest=0, ntx=1, ntb=1, ntpr=1, ntc=1, ntf=1, "
-                                   f"ntt=0, tempi=0.0,\n cut={rc * 10}, {fswitch}\n/\n&ewald\n vdwmeth=0, dsum_tol=1e-6, "
+                                   f"ntt=0, tempi=0.0,\n cut={rc * 10},\n/\n&ewald\n vdwmeth=0, dsum_tol=1e-6, "
                                    f"order=6, {grid}\n/\n")
     d = cfg["files"]
     run([cfg["sander"], "-O", "-i", "energies.in", "-p", d["prmtop"], "-c", d["rst7"], "-o", "amber.out", "-r", "e.rst7",
@@ -84,7 +85,8 @@ def openmm():
     from openmm import app, unit
     sys.path.insert(0, cfg["openmm_dir"])
     from openmm_system import make_system
-    system, positions, _ = make_system(cfg["openmm_dir"], constraints=False, ewald_tolerance=1e-6, dispersion=False)
+    system, positions, _ = make_system(cfg["openmm_dir"], constraints=False, ewald_tolerance=1e-6, dispersion=False,
+                                       switch=False)
     groups = {"HarmonicBondForce": "bonds and angles", "HarmonicAngleForce": "bonds and angles",
               "PeriodicTorsionForce": "dihedrals", "CustomTorsionForce": "dihedrals", "RBTorsionForce": "dihedrals",
               "CMAPTorsionForce": "correction maps"}
@@ -93,6 +95,7 @@ def openmm():
         f.setForceGroup(i)
     context = mm.Context(system, mm.VerletIntegrator(0.001), mm.Platform.getPlatformByName("CPU"))
     context.setPositions(positions)
+    context.computeVirtualSites()
     for i, f in enumerate(system.getForces()):
         e = context.getState(getEnergy=True, groups={i}).getPotentialEnergy().value_in_unit(unit.kilojoule_per_mole)
         out[groups.get(type(f).__name__, "nonbonded")] += e
