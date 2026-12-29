@@ -54,6 +54,18 @@ def test_citations_follow_the_ligand_force_field():
     assert "AM1-BCC" not in cited(ligands=[{**BNZ, "qm": {"charges": "q.txt"}}])
 
 
+def test_citations_of_lipids_and_nucleic_acids_follow_the_family():
+    """CHARMM systems used to cite AMBER's Lipid21, OL21 and OL3."""
+    cx = prepare.Complex([[atom("P", "DA", "A", 1)], [atom("P", "U", "B", 1)]])
+    cited = lambda **kw: "\n".join(for_spec(make(system="membrane", **kw), cx))
+    amber_refs, plain = cited(), cited(forcefield=CHARMM)
+    mixed = cited(forcefield=CHARMM, membrane={"upper": {"PSM": 1, "CHL1": 1}, "lower": {"POPC": 1}})
+    assert all(t in amber_refs for t in ("Lipid21", "acs.jctc.1c00697", "ct200162x")) and "jp101759q" not in amber_refs
+    assert all(t in plain for t in ("jp101759q", "ct200723y", "jcc.21777"))
+    assert not any(t in plain for t in ("Lipid21", "acs.jctc.1c00697", "ct200162x", "jp207925m", "bpj.2014"))
+    assert "jp207925m" in mixed and "bpj.2014.05.034" in mixed
+
+
 # --- terms ------------------------------------------------------------------------------------
 
 def ring(n):

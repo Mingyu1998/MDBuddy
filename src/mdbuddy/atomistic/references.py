@@ -32,6 +32,16 @@ REFS = {
                 "J. Phys. Chem. Lett. 5, 1885-1891. doi:10.1021/jz500737m",
     "lipid21": "Dickson et al. (2022) Lipid21: complex lipid membrane simulations with AMBER. J. Chem. Theory Comput. 18, "
                "1726-1736. doi:10.1021/acs.jctc.1c01217",
+    "c36_lipids": "Klauda et al. (2010) Update of the CHARMM all-atom additive force field for lipids: validation on six lipid "
+                  "types. J. Phys. Chem. B 114, 7830-7843. doi:10.1021/jp101759q",
+    "c36_cholesterol": "Lim et al. (2012) Update of the cholesterol force field parameters in CHARMM. J. Phys. Chem. B 116, "
+                       "203-210. doi:10.1021/jp207925m",
+    "c36_sphingomyelin": "Venable et al. (2014) CHARMM all-atom additive force field for sphingomyelin: elucidation of hydrogen "
+                         "bonding and of positive curvature. Biophys. J. 107, 134-145. doi:10.1016/j.bpj.2014.05.034",
+    "c36_dna": "Hart et al. (2012) Optimization of the CHARMM additive force field for DNA: improved treatment of the BI/BII "
+               "conformational equilibrium. J. Chem. Theory Comput. 8, 348-362. doi:10.1021/ct200723y",
+    "c36_rna": "Denning et al. (2011) Impact of 2'-hydroxyl sampling on the conformational properties of RNA: update of the "
+               "CHARMM all-atom additive force field for RNA. J. Comput. Chem. 32, 1929-1943. doi:10.1002/jcc.21777",
     "gaff": "Wang et al. (2004) Development and testing of a general Amber force field. J. Comput. Chem. 25, 1157-1174. "
             "doi:10.1002/jcc.20035",
     "am1bcc": "Jakalian et al. (2002) Fast, efficient generation of high-quality atomic charges. AM1-BCC model: II. "
@@ -69,19 +79,26 @@ REFS = {
 
 def for_spec(spec, cx) -> list[str]:
     names = {a.resname for a in cx.polymer}
+    charmm = spec.family == "charmm"
     water = spec.ff["water"]
     keys = [spec.ff["protein"], "fb_water" if water.endswith("fb") else water]
     if names & {"DA", "DC", "DG", "DT"}:
-        keys.append(spec.ff["dna"])
-    if names & {"A", "C", "G", "U"} and spec.ff["rna"] in REFS:
-        keys.append(spec.ff["rna"])
+        keys.append("c36_dna" if charmm else spec.ff["dna"])
+    if names & {"A", "C", "G", "U"} and (charmm or spec.ff["rna"] in REFS):
+        keys.append("c36_rna" if charmm else spec.ff["rna"])
     if spec.is_membrane:
-        keys += ["lipid21", "packmol_memgen", "packmol"] + (["opm"] if spec.structure["source"] == "opm" else [])
-    if spec.ligands and spec.family == "charmm":
+        lipids = {name for side in spec.leaflets.values() for name in side}
+        keys.append("c36_lipids" if charmm else "lipid21")
+        if charmm and "CHL1" in lipids:
+            keys.append("c36_cholesterol")
+        if charmm and lipids & {"PSM", "SSM"}:
+            keys.append("c36_sphingomyelin")
+        keys += ["packmol_memgen", "packmol"] + (["opm"] if spec.structure["source"] == "opm" else [])
+    if spec.ligands and charmm:
         keys += ["cgenff", "cgenff_typing", "cgenff_charges"]
     elif spec.ligands:
         keys += ["gaff"] + (["am1bcc"] if any(not (lig.get("qm") or {}).get("charges") for lig in spec.ligands) else [])
-    keys += ["propka", "split"] + (["ambertools"] if spec.family == "amber" else []) + ["parmed", "openmm"]
+    keys += ["propka", "split"] + ([] if charmm else ["ambertools"]) + ["parmed", "openmm"]
     if spec.sim["timestep_fs"] == 4:
         keys.append("hmr")
     if "gromacs" in spec.engines:
