@@ -49,6 +49,15 @@ def program(name: str) -> Optional[str]:
     return shutil.which(name)
 
 
+def cgenff() -> Optional[str]:
+    """The CGenFF program (SilcsBio), which few people have installed; the others use its web server."""
+    silcsbio = os.environ.get("SILCSBIODIR")
+    for path in (os.environ.get("MDBUDDY_CGENFF"), silcsbio and str(Path(silcsbio) / "programs" / "cgenff")):
+        if path and os.access(path, os.X_OK) and Path(path).is_file():
+            return path
+    return shutil.which("cgenff")
+
+
 def need(name: str) -> str:
     path = program(name)
     if not path:
@@ -98,6 +107,8 @@ def doctor() -> list[dict]:
     gmx = find_gmx() or program("gmx")
     rows.append({"name": "gromacs", "ok": bool(gmx), "detail": f"{gmx} ({gmx_version(gmx)})" if gmx else "",
                  "for": "CHARMM36m systems, and the energy check in GROMACS", "required": False})
+    rows.append({"name": "cgenff", "ok": bool(cgenff()), "detail": cgenff() or "",
+                 "for": "ligands with CHARMM36m; without it, use the CGenFF web server", "required": False})
     return rows
 
 

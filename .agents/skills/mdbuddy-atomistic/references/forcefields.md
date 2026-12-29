@@ -15,6 +15,7 @@ Do not mix families: AMBER lipids and ligands belong with AMBER proteins.
 
 Other molecules (AMBER family): lipids Lipid21, ligands GAFF2 with AM1-BCC charges, DNA OL21
 (`OL15`, `bsc1`), RNA OL3 (`ROC`, `Shaw`), phosphorylated residues phosaa19SB / phosaa14SB.
+CHARMM family: CHARMM36 lipids and nucleic acids, ligands CGenFF. Ligands of both: `ligands.md`.
 
 ## Water models
 
@@ -76,6 +77,10 @@ or set `MDBUDDY_CHARMM`. In the July 2020 release, the ACE and NME caps do not w
 - A force field that scales the 1-4 Lennard-Jones energy differently for different torsions, as Lipid21 does, has no
   equivalent in a GROMACS topology, which carries one factor for the whole file. MDBuddy writes the parameters of every
   1-4 pair into the topology instead; without that, GROMACS counts those pairs at full strength.
+- ParmEd finds impropers by their atom types in alphabetical order, although the order has a meaning. With some releases of the
+  port it gives the peptide group of every glycine a constant of 20 instead of 120 kcal/mol/rad^2. MDBuddy looks the impropers up
+  itself, as GROMACS does, before ParmEd translates the file.
 - Every build then compares the energy of the start structure between the engines, term by term. Bonds and angles,
   dihedrals and correction maps must agree to 0.03 %, nonbonded terms to 0.06 % (the engines use slightly
-  different constants for the Coulomb energy).
+  different constants for the Coulomb energy, and GROMACS adds it up in single precision). The LJ energy is cut off plainly in
+  this comparison: the force switch of GROMACS is another function than the one of CHARMM, which AMBER and OpenMM use.

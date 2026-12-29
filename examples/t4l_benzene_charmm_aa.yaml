@@ -1,0 +1,15 @@
+# T4 lysozyme L99A with benzene (PDB 181L) in CHARMM36m, the ligand with CGenFF parameters.
+# The GROMACS files of the CHARMM36 port are a separate download; point forcefield.charmm_dir
+# (or MDBUDDY_CHARMM) at the charmm36-....ff folder.
+#   mdbuddy atomistic build examples/t4l_benzene_charmm_aa.yaml
+mdbuddy_atomistic: 1
+name: t4l_benzene_charmm_aa
+structure:
+  source: rcsb
+  id: 181l
+  remove: [HED]             # hydroxyethyl disulfide from the crystallisation
+ligands:
+  - {resname: BNZ, smiles: "c1ccccc1", charge: 0, cgenff: t4l_benzene_cgenff.str}
+forcefield: {protein: charmm36m}
+solvent: {shape: octahedron, padding_nm: 1.0}
+simulation: {temperature: 300, production_ns: 100}

@@ -36,6 +36,12 @@ REFS = {
             "doi:10.1002/jcc.20035",
     "am1bcc": "Jakalian et al. (2002) Fast, efficient generation of high-quality atomic charges. AM1-BCC model: II. "
               "J. Comput. Chem. 23, 1623-1641. doi:10.1002/jcc.10128",
+    "cgenff": "Vanommeslaeghe et al. (2010) CHARMM general force field: a force field for drug-like molecules compatible with "
+              "the CHARMM all-atom additive biological force fields. J. Comput. Chem. 31, 671-690. doi:10.1002/jcc.21367",
+    "cgenff_typing": "Vanommeslaeghe & MacKerell (2012) Automation of the CHARMM General Force Field (CGenFF) I: bond perception "
+                     "and atom typing. J. Chem. Inf. Model. 52, 3144-3154. doi:10.1021/ci300363c",
+    "cgenff_charges": "Vanommeslaeghe et al. (2012) Automation of the CHARMM General Force Field (CGenFF) II: assignment of bonded "
+                      "parameters and partial atomic charges. J. Chem. Inf. Model. 52, 3155-3168. doi:10.1021/ci3003649",
     "OL21": "Zgarbova et al. (2021) Z-DNA as a touchstone for additive empirical force fields. J. Chem. Theory Comput. 17, "
             "6292-6301. doi:10.1021/acs.jctc.1c00697",
     "OL15": "Zgarbova et al. (2015) Refinement of the sugar-phosphate backbone torsion beta for AMBER force fields. "
@@ -71,8 +77,10 @@ def for_spec(spec, cx) -> list[str]:
         keys.append(spec.ff["rna"])
     if spec.is_membrane:
         keys += ["lipid21", "packmol_memgen", "packmol"] + (["opm"] if spec.structure["source"] == "opm" else [])
-    if spec.ligands:
-        keys += ["gaff", "am1bcc"]
+    if spec.ligands and spec.family == "charmm":
+        keys += ["cgenff", "cgenff_typing", "cgenff_charges"]
+    elif spec.ligands:
+        keys += ["gaff"] + (["am1bcc"] if any(not (lig.get("qm") or {}).get("charges") for lig in spec.ligands) else [])
     keys += ["propka", "split"] + (["ambertools"] if spec.family == "amber" else []) + ["parmed", "openmm"]
     if spec.sim["timestep_fs"] == 4:
         keys.append("hmr")
@@ -81,4 +89,6 @@ def for_spec(spec, cx) -> list[str]:
     out = [REFS.get(k) or SHARED[k] for k in dict.fromkeys(keys)]
     if names & set(PHOSPHO):
         out.append("Phosphorylated residues: see the header of the leaprc.phosaa file in AmberTools for the reference")
+    if any(lig.get("qm") for lig in spec.ligands):
+        out.append("Ligand parameters from quantum chemistry: cite the programs and the method that made them")
     return out

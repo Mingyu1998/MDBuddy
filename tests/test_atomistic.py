@@ -71,7 +71,8 @@ def test_template_is_valid():
 @pytest.mark.parametrize("change, text", [
     ({"forcefield": {"protein": "charmm36m", "water": "opc"}}, "cannot be used with charmm36m"),
     ({"forcefield": {"protein": "ff99"}}, "forcefield.protein: 'ff99' is not one of"),
-    ({"forcefield": {"protein": "charmm36m"}, "ligands": [{"resname": "BNZ", "smiles": "c1ccccc1", "charge": 0}]}, "CGenFF"),
+    ({"forcefield": {"protein": "charmm36m", "ligand": "gaff2"}}, "CHARMM36m uses cgenff"),
+    ({"forcefield": {"ligand": "cgenff"}}, "AMBER force fields use gaff2 or gaff"),
     ({"forcefield": {"protein": "charmm36m"}, "system": "membrane", "membrane": {"lipids": {"SOPC": 1}}}, "CHARMM36 has no lipid"),
     ({"system": "membrane", "membrane": {"lipids": {"PSM": 1}}}, "Lipid21 has no lipid"),
     ({"structure": {"mutations": ["L99A"]}}, "CHAIN:OLD+NUMBER+NEW"),

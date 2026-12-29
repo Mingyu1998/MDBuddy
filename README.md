@@ -127,7 +127,7 @@ mdbuddy atomistic build t4l.yaml
 |---|---|
 | Protein | ff19SB, ff14SB, ff15ipq, fb15, CHARMM36m (its GROMACS files are a separate download) |
 | Water | TIP3P, OPC, OPC3, SPC/E, SPC/Eb, TIP4P-Ew, TIP3P-FB, TIP4P-FB |
-| Ligands, lipids, nucleic acids | GAFF2 with AM1-BCC, Lipid21 or CHARMM36 lipids, OL21/OL15/bsc1, OL3/ROC/Shaw |
+| Ligands, lipids, nucleic acids | GAFF2 with AM1-BCC or CGenFF (from its stream file), Lipid21 or CHARMM36 lipids, OL21/OL15/bsc1, OL3/ROC/Shaw |
 | Structure | point mutations, phosphorylated residues, protonation at a pH (PROPKA), disulfides, caps, short loops |
 | Box | cubic, rectangular, truncated octahedron; 2 or 4 fs steps |
 
@@ -136,7 +136,10 @@ mdbuddy atomistic build t4l.yaml
 - **The engines are compared.** Each build evaluates the start structure in GROMACS, AMBER and OpenMM and stops if they
   disagree. This matters: a plain ParmEd translation of ff19SB to GROMACS uses one of its backbone correction maps (one per kind of
   amino acid) for all residues, without a warning. MDBuddy keeps them all.
-- Not covered: CHARMM36m with ligands (needs CGenFF), covalent ligands, glycans, free energy and QM/MM input.
+- **Ligands can be refined.** Each one gets a folder with its geometry and the list of parameters that were borrowed from other
+  molecules, and charges or torsions from quantum chemistry go back in through the spec
+  ([`ligands.md`](skills/mdbuddy-atomistic/references/ligands.md)). MDBuddy does not run the quantum chemistry itself.
+- Not covered: covalent ligands, glycans, free energy and QM/MM input.
 
 The skill for it is [`skills/mdbuddy-atomistic`](skills/mdbuddy-atomistic/SKILL.md).
 
@@ -273,7 +276,7 @@ pytest
 
 The tests use small stand-ins for martinize2, COBY and the force-field downloads, so
 they run anywhere without the real tools. CI also builds four Martini examples with the real tools and runs
-minimisation and the first NPT stage in GROMACS, and builds two all-atom examples in which GROMACS, AMBER and OpenMM
+minimisation and the first NPT stage in GROMACS, and builds four all-atom examples in which GROMACS, AMBER and OpenMM
 must agree on the energy.
 
 ## Status
@@ -295,6 +298,14 @@ CHARMM36 lipids.
 | KcsA in POPC/CHL1 + POPE/POPG | OPM 1BL8, hydrophobic placement, Lipid21, 165 lipids, 49034 atoms | the whole ladder in GROMACS, AMBER and OpenMM; the box held at 7.50 x 7.50 x 8.95 nm |
 | Bacteriorhodopsin in POPC | 1C3W, **CHARMM36m and CHARMM36 lipids**, caps on a missing loop, 110 lipids, 34841 atoms | the whole ladder in GROMACS and AMBER, no LINCS warnings; the box held at 6.81 x 6.81 x 8.37 nm |
 | The same as the OPM trimer | 192 lipids, 79765 atoms | built and checked |
+| T4 lysozyme + benzene, CHARMM36m | PDB 181L, **CGenFF ligand**, crystal waters and ions, octahedral box; ports of July 2022 and February 2026 | built and checked |
+| T4 lysozyme L99A + p-xylene | GAFF2 with ff19SB, and CGenFF with CHARMM36m (July 2017 port) | built and checked; CGenFF through equilibration (shortened) in GROMACS |
+| B-DNA dodecamer, CHARMM36m | 4C64 | built and checked |
+| Peptide + 3-cyanopyridine, acetamide, benzamidinium | GAFF2 and CGenFF, in water and in POPC; some charges and torsions from `qm` files | built and checked; short runs with CGenFF in GROMACS and AMBER |
+| Peptide + chlorobenzene | CGenFF with a lone pair on the chlorine; GROMACS and OpenMM only | built and checked; short run in GROMACS |
+
+The CGenFF ligands above use stream files written from model residues of the CHARMM36 port. A stream file from the CGenFF
+program itself has not been tested yet.
 
 The Martini builder is tested end-to-end with the real tools (martinize2 0.15.0, COBY 1.0.15, PDBFixer/OpenMM 8)
 and, for everything below, with **GROMACS 2021.4**: `gmx grompp -maxwarn 0` plus minimisation and

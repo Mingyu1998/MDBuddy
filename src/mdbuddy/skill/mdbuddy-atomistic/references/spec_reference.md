@@ -25,7 +25,9 @@ structure:
   keep_waters: true         # crystal waters within 4 A of the solute
   remove: []                # hetero groups to leave out, e.g. [HED]
 
-ligands: []                 # - {resname: BNZ, smiles: "c1ccccc1", charge: 0}
+ligands: []                 # - {resname: BNZ, smiles: "c1ccccc1", charge: 0}, see ligands.md. Optional keys of each:
+                            #   cgenff: BNZ.str                     CGenFF stream file (charmm36m only)
+                            #   qm: {charges: FILE, parameters: FILE}   results of quantum chemistry, one or both
 
 membrane:                   # only with system: membrane
   lipids: {POPC: 1}         # both leaflets; or upper: and lower: separately
@@ -40,7 +42,7 @@ membrane:                   # only with system: membrane
 forcefield:
   protein: ff19SB           # ff14SB with a membrane; ff15ipq, fb15, charmm36m
   water: opc                # default: the model the protein force field was made with
-  ligand: gaff2             # gaff2 | gaff
+  ligand: gaff2             # gaff2 | gaff; cgenff with charmm36m (set automatically)
   dna: OL21                 # OL21 | OL15 | bsc1
   rna: OL3                  # OL3 | ROC | Shaw
   charmm_dir: null          # folder with charmm36-....ff, for charmm36m
@@ -74,6 +76,7 @@ co-ions, so that the concentration far from the solute is the one asked for.
 | `README.md` | summary, residues to check, energies, how to run |
 | `gromacs/`, `amber/`, `openmm/` | input and run scripts for each engine |
 | `report.json` | every decision, for programs |
+| `04_ligands/NAME/qm/` | geometry and list of borrowed parameters, for quantum chemistry (`ligands.md`) |
 | `residues.csv` | original residue numbers <-> numbers in the topology |
 | `CITATIONS.md` | what to cite for this build |
 | `mdbuddy.lock.json` | every command, version and checksum |

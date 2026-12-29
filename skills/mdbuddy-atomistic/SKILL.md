@@ -1,6 +1,6 @@
 ---
 name: mdbuddy-atomistic
-description: Build all-atom molecular dynamics systems for GROMACS, AMBER and OpenMM from a PDB structure, a scriptable alternative to CHARMM-GUI's Solution Builder, Membrane Builder, Ligand Reader and PDB Manipulator. Use when the user wants to set up, solvate or prepare an atomistic (all-atom) simulation of a protein, protein-ligand complex, nucleic acid or membrane protein; make point mutations or phosphorylated residues; choose protonation states at a pH; choose a force field (ff19SB, ff14SB, CHARMM36m, Lipid21, GAFF2, OL21) or a water model (TIP3P, OPC, SPC/E, TIP4P-Ew); get the same system for several simulation packages; or check that GROMACS, AMBER and OpenMM files give the same energy. For coarse-grained Martini systems use the mdbuddy skill instead.
+description: Build all-atom molecular dynamics systems for GROMACS, AMBER and OpenMM from a PDB structure, a scriptable alternative to CHARMM-GUI's Solution Builder, Membrane Builder, Ligand Reader and PDB Manipulator. Use when the user wants to set up, solvate or prepare an atomistic (all-atom) simulation of a protein, protein-ligand complex, nucleic acid or membrane protein; make point mutations or phosphorylated residues; choose protonation states at a pH; choose a force field (ff19SB, ff14SB, CHARMM36m, Lipid21, GAFF2, CGenFF, OL21) or a water model (TIP3P, OPC, SPC/E, TIP4P-Ew); get the same system for several simulation packages; or check that GROMACS, AMBER and OpenMM files give the same energy. For coarse-grained Martini systems use the mdbuddy skill instead.
 ---
 
 # MDBuddy atomistic: all-atom systems for GROMACS, AMBER and OpenMM
@@ -48,6 +48,9 @@ cyclohexane. So every ligand needs a SMILES and a charge.
 - Give the SMILES **in the protonation state to simulate**. Many database SMILES are neutral, while
   amidines, amines and carboxylic acids are usually charged at pH 7.
 - Show the user the SMILES and the charge and ask them to confirm it.
+- With an AMBER force field the build makes GAFF2 parameters itself. **With CHARMM36m the user must get a stream file from
+  the CGenFF server** (`cgenff: NAME.str`); the build writes the mol2 file for it. Say this before they choose CHARMM36m.
+- Charges or torsions from quantum chemistry go under `qm:`. All of this is in `references/ligands.md`.
 - Groups the user does not want go under `structure.remove`. Usual crystallisation additives
   (glycerol, sulfate, PEG, ...) are removed without asking, and reported.
 
@@ -88,8 +91,9 @@ Read the build output (or `report.json`) and tell the user:
    think of it. PROPKA is an estimate with an error of about 1 pH unit. If the literature says
    otherwise, set `structure.protonation: {"A:71": GLH}` and build again.
 2. **What was changed**: rebuilt side chains, mutations, caps, modelled loops, removed groups.
-3. **Ligand parameters.** A note about parameters "borrowed from rather different atoms" means that GAFF2 had to
-   guess. Fine for a rigid pocket binder, not for a study of the ligand's conformations: say so.
+3. **Ligand parameters.** A note about parameters "borrowed from rather different atoms" (GAFF2) or from "a poor analogy"
+   (CGenFF) means that the program had to guess. Fine for a rigid pocket binder, not for a study of the ligand's
+   conformations: say so. `04_ligands/NAME/qm/request.json` lists what to refine (`references/ligands.md`).
 4. **Metal ions.** They are held only by charge and LJ terms. Say so if the site matters.
 5. **The energy check.** The start structure is evaluated in every engine that is installed. If they
    disagree, the build stops, and the files must not be used. Quote the check when it passes.
@@ -101,8 +105,9 @@ count from 1. Use the original numbers when you talk to the user.
 
 ## Limits: say these plainly
 
-- CHARMM36m covers proteins, nucleic acids and membranes, but no ligands: those need CGenFF parameters,
-  which MDBuddy cannot make. Its GROMACS files must be downloaded by the user (`references/forcefields.md`).
+- CHARMM36m: the user downloads its GROMACS files (`references/forcefields.md`), and gets the parameters of each ligand
+  from the CGenFF program (`references/ligands.md`). MDBuddy can do neither.
+- MDBuddy runs no quantum chemistry. It says which ligand parameters need it and takes the results.
 - No covalently bound ligands, glycans, haem or metal-organic centres. The build stops at them.
 - Membranes: flat bilayers of Lipid21 lipids.
 - No free energy, enhanced sampling or QM/MM input. CHARMM-GUI has those.

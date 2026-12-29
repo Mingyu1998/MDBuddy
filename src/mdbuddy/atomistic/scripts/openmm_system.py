@@ -16,6 +16,12 @@ def _read_gro(name):
     width = points[1] - points[0]
     xyz = [[float(l[20 + k * width:20 + (k + 1) * width]) for k in range(3)] for l in lines[2:2 + n]]
     b = [float(v) for v in lines[2 + n].split()] + [0.0] * 6
+    # OpenMM wants no component above half of the diagonal one. A truncated octahedron is exactly there, so that the
+    # rounding of the file (1e-5 nm) can put it on the wrong side.
+    for i, diagonal in ((5, 0), (7, 0), (8, 1)):
+        half = b[diagonal] / 2
+        if half < abs(b[i]) < half + 5e-5:
+            b[i] = half if b[i] > 0 else -half
     box = [mm.Vec3(b[0], b[3], b[4]), mm.Vec3(b[5], b[1], b[6]), mm.Vec3(b[7], b[8], b[2])]
     return [mm.Vec3(*p) for p in xyz] * nm, box * nm
 
@@ -50,7 +56,7 @@ def _force_switch(system, r_on, r_off):
     system.addForce(custom)
 
 
-def make_system(folder, constraints=True, ewald_tolerance=5e-4, dispersion=None):
+def make_system(folder, constraints=True, ewald_tolerance=5e-4, dispersion=None, switch=True):
     """(system, positions, topology) from the files in this folder, with the settings in settings.json."""
     path = lambda name: os.path.join(folder, name)
     cfg = json.load(open(path("settings.json")))
@@ -67,7 +73,7 @@ def make_system(folder, constraints=True, ewald_tolerance=5e-4, dispersion=None)
         if cfg["timestep_fs"] > 2 and constraints:
             options["hydrogenMass"] = 3.024 * unit.amu
         system = top.createSystem(**options)
-    if cfg["switch_nm"]:
+    if cfg["switch_nm"] and switch:
         _force_switch(system, cfg["switch_nm"], cfg["cutoff_nm"])
     correction = cfg["dispersion_correction"] if dispersion is None else dispersion
     for f in system.getForces():

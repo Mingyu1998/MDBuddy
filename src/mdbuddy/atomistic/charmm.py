@@ -18,12 +18,14 @@ from ..tools import ToolError
 from . import tools
 from .amber import run_script
 from .chemistry import CHARMM_NAMES
-from .prepare import Complex
+from .prepare import NUCLEOTIDES, Complex
 
 FF_URL = "https://mackerell.umaryland.edu/charmm_ff.shtml#gromacs"
 OH, HOH = 0.09572, math.radians(104.52)  # CHARMM TIP3P geometry, nm
 # our name: the names that releases of the CHARMM port use for the same ion
 IONS = {"NA": ("SOD", "NA"), "K": ("POT", "K"), "CL": ("CLA", "CL"), "MG": ("MG",), "CA": ("CAL", "CA"), "ZN": ("ZN2", "ZN")}
+# atom names of nucleic acids in PDB files: those of the port
+NUCLEIC_NAMES = {"OP1": "O1P", "OP2": "O2P", "C7": "C5M"}
 SALT = {"Na+": "NA", "K+": "K", "Cl-": "CL"}
 
 
@@ -97,8 +99,22 @@ def _gmx(args: list, work: Path, name: str, lock, entry, stdin: str = "") -> str
     return (work / f"{name}.log").read_text()
 
 
+def _terminus(side: str, residue: str, options: dict[str, str]) -> str:
+    """The number of the usual end group in a menu of pdb2gmx: none for a cap, charged for a protein, a hydroxyl for
+    a nucleic acid.
+
+    The first entry is not always right: the ports since 2021 offer a methionine the methyl group of a sugar first."""
+    if residue in ("ACE", "NME"):
+        wanted = ("None",)
+    elif residue in NUCLEOTIDES or residue in ("ADE", "CYT", "GUA", "THY", "URA"):
+        wanted = ("5TER",) if side == "start" else ("3TER",)
+    else:
+        wanted = (f"{residue}-NH3+", f"{residue}-NH2+", "NH3+") if side == "start" else ("COO-",)
+    return next((options[w] for w in wanted if w in options), "0")
+
+
 def _termini(cmd: list, work: Path, chains: int) -> str:
-    """The answers to pdb2gmx's questions about chain ends: no patch for caps, the usual one (the first) otherwise.
+    """The answers to pdb2gmx's questions about chain ends.
 
     The menus depend on the residues and the release of the force field, so ask, read the menu, answer, repeat."""
     import subprocess
@@ -107,10 +123,9 @@ def _termini(cmd: list, work: Path, chains: int) -> str:
         p = subprocess.run([tools.gmx(), *map(str, cmd)], cwd=work, input="".join(a + "\n" for a in answers), text=True,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
         before = list(answers)
-        menus = re.findall(r"Select (?:start|end) terminus type for (\S+?)-?\d+\n((?:\s*\d+: .*\n)+)", p.stdout)
-        for i, (residue, menu) in enumerate(menus[:len(answers)]):
-            options = {name.strip(): n for n, name in re.findall(r"(\d+): (.*)", menu)}
-            answers[i] = options.get("None", "0") if residue in ("ACE", "NME") else "0"
+        menus = re.findall(r"Select (start|end) terminus type for (\S+?)-?\d+\n((?:\s*\d+: .*\n)+)", p.stdout)
+        for i, (side, residue, menu) in enumerate(menus[:len(answers)]):
+            answers[i] = _terminus(side, residue, {name.strip(): n for n, name in re.findall(r"(\d+): (.*)", menu)})
         if answers == before:
             break
     for f in work.glob("#*#"):
@@ -143,7 +158,7 @@ def fix_water(gro: Path) -> int:
     return n
 
 
-def build(spec, cx: Complex, bonds: list, table: list[dict], work: Path, lock, entry, log=print) -> dict:
+def build(spec, cx: Complex, bonds: list, table: list[dict], work: Path, ligands: Path, lock, entry, log=print) -> dict:
     work.mkdir(parents=True, exist_ok=True)
     source = find_forcefield(spec)
     ff = "charmm36"
@@ -160,6 +175,8 @@ def build(spec, cx: Complex, bonds: list, table: list[dict], work: Path, lock, e
             number += k != last
             last = k
             name = rename.get((a.resname, a.name), a.name)
+            if a.resname in NUCLEOTIDES:
+                name = NUCLEIC_NAMES.get(name, name)
             lines.append(replace(a, resname=CHARMM_NAMES.get(a.resname, a.resname).replace("CYS2", "CYS"), name=name,
                                  chain="ABCDEFGHIJKLMNOPQRSTUVWXYZ"[c % 26], resid=number, icode="").to_pdb_line(len(lines) + 1))
         lines.append("TER")
@@ -169,20 +186,19 @@ def build(spec, cx: Complex, bonds: list, table: list[dict], work: Path, lock, e
         if not residue:
             raise CharmmError(f"{source.name} has no {a.resname} ion; list {a.resname} under structure.remove")
         lines.append(replace(a, resname=residue, name=atoms[0], chain="Z", resid=number).to_pdb_line(len(lines)))
-    # A membrane build keeps the crystal waters out of pdb2gmx and puts them with the water of the packing,
-    # where their hydrogens are placed by MDBuddy: which atom names a release of the port expects for water
-    # differs between releases, and pdb2gmx then stops on an incomplete molecule.
-    for a in ([] if spec.is_membrane else cx.waters):
-        number += 1
-        lines.append(replace(a, resname="HOH", name="OW", chain="Z", resid=number % 10000).to_pdb_line(len(lines)))
+    # pdb2gmx does not get the ligands, which it does not know, nor the crystal waters: which atom names a release
+    # of the port expects for water differs between releases, and it then stops on an incomplete molecule.
     (work / "polymer.pdb").write_text("\n".join(lines + ["END"]) + "\n")
     cmd = ["pdb2gmx", "-f", "polymer.pdb", "-ff", ff, "-water", spec.ff["water"], "-ignh", "-o", "dry.gro", "-p", "topol.top",
-           "-i", "posre.itp"]
-    text = _gmx(cmd + ["-ter"], work, "pdb2gmx", lock, entry, stdin=_termini(cmd + ["-ter"], work, len(cx.segments))) if capped else \
-        _gmx(cmd, work, "pdb2gmx", lock, entry)
+           "-i", "posre.itp", "-ter"]
+    text = _gmx(cmd, work, "pdb2gmx", lock, entry, stdin=_termini(cmd, work, len(cx.segments)))
     linked = len(re.findall(r"^Linking CYS-\d+ SG", text, re.M))
     if linked != len(bonds):
         raise CharmmError(f"pdb2gmx made {linked} disulfide bonds, but {len(bonds)} were expected; see {work / 'pdb2gmx.log'}")
+    # a membrane build puts the crystal waters with the water of the packing
+    waters = [] if spec.is_membrane else cx.waters
+    if cx.ligands or waters:
+        _add_molecules(cx.ligands, waters, work, ligands, number)
     (work / "ions.mdp").write_text("integrator = steep\nnsteps = 0\nrcoulomb = 1.2\nrvdw = 1.2\n")
     membrane = _membrane(spec, work, source, cx.waters, lock, entry, log) if spec.is_membrane else {}
     if not membrane:
@@ -217,13 +233,53 @@ def build(spec, cx: Complex, bonds: list, table: list[dict], work: Path, lock, e
     _gmx(["grompp", "-f", "ions.mdp", "-c", "system.gro", "-p", "topol.top", "-o", "check.tpr", "-po", "check.mdout.mdp",
           "-pp", "system.top"], work, "preprocess", lock, entry)
     config = {"engines": spec.engines, "solute_atoms": membrane.get("solute_atoms") or _solute_atoms(work / "system.gro"),
-              "lipid_atoms": membrane.get("lipid_atoms", 0), "repartition_masses": spec.sim["timestep_fs"] == 4}
+              "lipid_atoms": membrane.get("lipid_atoms", 0), "ligand_residues": sorted({l[0].resname.upper() for l in cx.ligands}),
+              "repartition_masses": spec.sim["timestep_fs"] == 4}
     run_script("charmm_convert.py", config, work, ("parmed",), lock, entry)
     ions = {"solute_charge": q, "waters": waters - cations - anions, SALTS[spec.solvent["salt"]][0]: cations,
             SALTS[spec.solvent["salt"]][1]: anions, "salt": cations + anions}
     return {"ions": ions, "forcefield": {"folder": str(source), "sha256": sha256(source / "ffbonded.itp")},
             **{k: v for k, v in membrane.items() if k not in ("solute_atoms", "lipid_atoms")},
             **json.loads((work / "convert_result.json").read_text())}
+
+
+def _add_molecules(ligands: list, waters: list, work: Path, folder: Path, residues: int) -> None:
+    """Put the ligands and then the crystal waters behind the protein and the ions of the structure.
+
+    GROMACS numbers molecules of one residue on from the highest number it finds, so ligands in front of the ions
+    would get other numbers than those in residues.csv."""
+    lines = (work / "dry.gro").read_text().splitlines()
+    atoms, box = lines[2:2 + int(lines[1])], lines[-1]
+    order, used = [], {}
+    row = lambda n, residue, name, xyz: (f"{n % 100000:5d}{residue:<5}{name:>5}{(len(atoms) + 1) % 100000:5d}"
+                                         + "".join(f"{c / 10:8.3f}" for c in xyz))
+    for n, l in enumerate(ligands, residues + 1):
+        name = l[0].resname.upper()
+        data = json.loads((folder / name / f"{name}_coordinates.json").read_text())
+        copy = used[name] = used.get(name, 0) + 1
+        order.append(name)
+        for a, p in zip(data["names"], data["copies"][copy - 1]):
+            atoms.append(row(n, name, a, p))
+    for n, oxygen in enumerate(waters, residues + len(ligands) + 1):
+        for line in _water_lines(oxygen):
+            atoms.append(row(n, "SOL", line[12:16].strip(), [float(line[30 + 8 * k:38 + 8 * k]) for k in range(3)]))
+    (work / "dry.gro").write_text("\n".join([lines[0], str(len(atoms)), *atoms, box]) + "\n")
+
+    for name in used:
+        shutil.copyfile(folder / name / f"{name}.itp", work / f"{name}.itp")
+    body, molecules = _include((work / "topol.top").read_text(), list(used)).split("[ molecules ]")
+    listed = [l for l in molecules.splitlines() if l.strip() and not l.strip().startswith(";")]
+    listed += [f"{name:<16} 1" for name in order] + ([f"{'SOL':<16} {len(waters)}"] if waters else [])
+    (work / "topol.top").write_text(body + "[ molecules ]\n; Compound        #mols\n" + "\n".join(listed) + "\n")
+
+
+def _include(text: str, names: list[str]) -> str:
+    """Add the topologies of these molecules to the topology from pdb2gmx, before that of the water."""
+    water = re.search(r'(?m)^#include ".*?(?:tip3p|spc)\S*\.itp"\n', text)
+    if not water:
+        raise CharmmError("the topology from pdb2gmx has no water include, so no other molecule can be added to it")
+    return (text[:water.start()] + "".join(f'#include "{n}.itp"\n' for n in names if f'"{n}.itp"' not in text)
+            + text[water.start():])
 
 
 def _membrane(spec, work: Path, source: Path, crystal_waters: list, lock, entry, log) -> dict:
@@ -272,7 +328,7 @@ def _membrane(spec, work: Path, source: Path, crystal_waters: list, lock, entry,
 
 def _water_lines(oxygen) -> list[str]:
     """One water as three PDB lines. Only the oxygen comes from the structure; the hydrogens are placed at the
-    geometry of the model, pointing in a fixed direction, and the relaxation then turns the molecule."""
+    geometry of the model, pointing in a fixed direction, and the minimisation then turns the molecule."""
     half = math.radians(104.52 / 2)
     out = []
     for name, (dx, dy) in (("OW", (0.0, 0.0)), ("HW1", (math.cos(half), math.sin(half))),
@@ -372,13 +428,7 @@ def _write_gro(work: Path, molecules: list, water: list, box_A: list) -> None:
 
 def _write_top(work: Path, counts: list, n_water: int) -> None:
     """The protein topology from pdb2gmx, with the lipids, the water and the ions of the port added."""
-    text = (work / "topol.top").read_text()
-    water_include = re.search(r'(?m)^#include ".*?(?:tip3p|spc)\S*\.itp"\n', text)
-    if not water_include:
-        raise CharmmError(f"{work / 'topol.top'} has no water include, so the lipids cannot be added to it")
-    includes = "".join(f'#include "{name}.itp"\n' for name, _ in counts if f'"{name}.itp"' not in text)
-    text = text[:water_include.start()] + includes + text[water_include.start():]
-    body, molecules = text.split("[ molecules ]")
+    body, molecules = _include((work / "topol.top").read_text(), [name for name, _ in counts]).split("[ molecules ]")
     # pdb2gmx's rows for the protein and any ions of the structure stay, in the order the coordinates have
     # them; its water joins the water of the packing in one block at the end
     rows = [l for l in molecules.splitlines() if l.strip() and not l.strip().startswith(";")]
