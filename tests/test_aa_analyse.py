@@ -6,6 +6,7 @@ table are made by hand, so that the measurements themselves are tested.
 
 import json
 import math
+import os
 import types
 
 import numpy as np
@@ -221,3 +222,14 @@ def test_a_martini_build_is_sent_to_the_other_command(tmp_path):
     (tmp_path / "mdbuddy.lock.json").write_text(json.dumps({"kind": "martini"}))
     with pytest.raises(AnalysisError, match="use `mdbuddy analyse`"):
         analyse.analyse(tmp_path)
+
+def test_what_a_library_prints_while_reading_stays_out_of_the_json(capfd):
+    """mdtraj announces every DCD file it opens, straight to file descriptor 1, and `--json` would then not be
+    able to read its own output back."""
+    print("before")
+    with analyse.quiet():
+        os.write(1, b"dcdplugin) detected standard 32-bit DCD file\n")
+    print("after")
+    out, err = capfd.readouterr()
+    assert "dcdplugin" in err and "dcdplugin" not in out
+    assert "before" in out and "after" in out

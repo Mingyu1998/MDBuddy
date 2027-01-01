@@ -9,8 +9,11 @@ It is a health check before spending computer time on a long run, not an analysi
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
+import os
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -82,6 +85,29 @@ def _volume(lengths, angles) -> float:
                                            + 2 * np.cos(al) * np.cos(be) * np.cos(ga))))
 
 
+@contextlib.contextmanager
+def quiet():
+    """Send what a C library prints to stderr, so that --json writes nothing but JSON.
+
+    mdtraj's reader announces every DCD file it opens ("dcdplugin) detected ..."), straight to file
+    descriptor 1, which a redirected `--json` would then not be able to read back."""
+    try:
+        sys.stdout.flush()
+        saved = os.dup(1)
+        os.dup2(2, 1)
+    except (AttributeError, OSError):  # pragma: no cover - a stdout that cannot be duplicated
+        yield
+        return
+    try:
+        yield
+    finally:
+        try:
+            sys.stdout.flush()
+        finally:
+            os.dup2(saved, 1)
+            os.close(saved)
+
+
 def iter_frames(traj: Path, atoms=None):
     """(time in ps or None, xyz in nm, the cell vectors in nm as rows, cell volume in nm3) of at most MAX_FRAMES
     evenly spaced frames."""
@@ -91,15 +117,18 @@ def iter_frames(traj: Path, atoms=None):
     except ImportError as exc:
         raise AnalysisError("reading a trajectory needs mdtraj: pip install mdtraj") from exc
     engine, factor = _engine(traj)
-    with mdtraj.open(str(traj)) as fh:
+    with quiet(), mdtraj.open(str(traj)) as fh:
         n = len(fh)
     if not n:
         raise AnalysisError(f"{traj.name} holds no frame")
     stride = max(1, math.ceil(n / MAX_FRAMES))
-    with mdtraj.open(str(traj)) as fh:
+    with contextlib.ExitStack() as stack:
+        with quiet():       # only around the reading: the caller may write to stdout between two frames
+            fh = stack.enter_context(mdtraj.open(str(traj)))
         for i in range(0, n, stride):
-            fh.seek(i)
-            data = fh.read(n_frames=1)
+            with quiet():
+                fh.seek(i)
+                data = fh.read(n_frames=1)
             if engine == "gromacs":
                 xyz, time, _, vectors = data
                 cell, volume = np.array(vectors[0], float), abs(float(np.linalg.det(vectors[0])))
