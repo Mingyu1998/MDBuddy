@@ -14,7 +14,7 @@ from ..pipeline import BuildError, grompp_messages, place_protein
 from ..provenance import CommandError, Lock
 from ..tools import ToolError
 from ..workspace import LOCK, WorkspaceError, clear_previous_build
-from . import amber, charmm, chemistry, engines, prepare, tools
+from . import amber, charmm, chemistry, covalent, engines, prepare, tools
 from . import ligands as ligand_stage
 from .charmm import CharmmError
 from .references import for_spec
@@ -53,7 +53,8 @@ def build(spec, force: bool = False, check: bool = True, log: Callable[[str], No
     (out / "spec.resolved.yaml").write_text(spec.to_yaml())
     try:
         return _build(spec, out, lock, check, log)
-    except (amber.AmberError, CharmmError, ligand_stage.LigandError, prepare.PrepareError, chemistry.ChemistryError, CommandError, ToolError,
+    except (amber.AmberError, CharmmError, covalent.CovalentError, ligand_stage.LigandError, prepare.PrepareError,
+            chemistry.ChemistryError, CommandError, ToolError,
             fetch.FetchError, WorkspaceError) as exc:
         raise BuildError(str(exc)) from exc
 
@@ -94,12 +95,6 @@ def _build(spec, out: Path, lock: Lock, check: bool, log: Callable[[str], None])
     _say_protonation(states, bonds, spec.structure["ph"], log)
     lock.finish(entry, [], out)
 
-    _, table = amber.numbered(cx, ions_first=spec.family == "charmm")
-    with open(out / "residues.csv", "w", newline="") as fh:
-        w = csv.DictWriter(fh, ["new", "chain", "resid", "icode", "resname"])
-        w.writeheader()
-        w.writerows(table)
-
     ligands = out / "04_ligands"
     if spec.ligands:
         log("[ligands]")
@@ -112,6 +107,17 @@ def _build(spec, out: Path, lock: Lock, check: bool, log: Callable[[str], None])
             for n in l["notes"]:
                 log(f"    NOTE {l['resname']}: {n}")
         lock.finish(entry, [], out)
+
+    # a covalent ligand becomes part of its residue, so it is not a molecule of its own from here on
+    cx, covalent_links = covalent.merge(spec, cx)
+    for link in covalent_links:
+        log(f"    {link.resname} is bonded to {link.residue_name}{link.residue[1]}: they are built as one residue")
+
+    _, table = amber.numbered(cx, ions_first=spec.family == "charmm")
+    with open(out / "residues.csv", "w", newline="") as fh:
+        w = csv.DictWriter(fh, ["new", "chain", "resid", "icode", "resname"])
+        w.writeheader()
+        w.writerows(table)
 
     log("[topology]")
     entry = lock.stage("topology")
@@ -147,6 +153,13 @@ def _build(spec, out: Path, lock: Lock, check: bool, log: Callable[[str], None])
             "proper salt solution around it")
     # gmx grompp refuses a system whose charge is further from zero than about 1e-4, so it is caught here,
     # where the reason can be named, rather than in the check below
+    if built.get("clashes"):
+        raise BuildError("these atoms are on top of each other, which no minimisation can undo:\n  - "
+                         + "\n  - ".join(f"{c['atoms'][0]} and {c['atoms'][1]}: {c['distance_A']} A"
+                                          for c in built["clashes"])
+                         + "\nUsually two positions of the same thing in the structure (a partly occupied ligand "
+                           "and a water, or two side-chain conformations). Leave one out with `structure.remove`, "
+                           "or with `structure.keep_waters: false` if a water is involved")
     if abs(built["charge"]) > 1e-4:
         raise BuildError(f"the finished system has the net charge {built['charge']:+.6f}. Whole charges cancel, so this "
                          "is the rounding of the force field's own charges: one of the molecules in it does not add up "
@@ -200,6 +213,12 @@ def _say_structure(r: dict, log) -> None:
     w = r["crystal_waters"]
     if w["kept"]:
         log(f"    kept {w['kept']} crystal waters next to the solute")
+    if w.get("overlapping_dropped"):
+        log(f"    dropped {w['overlapping_dropped']} crystal waters that overlap the solute or each other (a second "
+            "position of an atom in the structure, not a water)")
+    if r.get("covalent"):
+        for c in r["covalent"]:
+            log(f"    {c['ligand']} is covalently bound to {c['residue']} ({c['bond']})")
 
 
 def _say_protonation(states: list[dict], bonds: list, ph: float, log) -> None:

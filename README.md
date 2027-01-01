@@ -128,6 +128,7 @@ mdbuddy atomistic build t4l.yaml
 | Protein | ff19SB, ff14SB, ff15ipq, fb15, CHARMM36m (its GROMACS files are a separate download) |
 | Water | TIP3P, OPC, OPC3, SPC/E, SPC/Eb, TIP4P-Ew, TIP3P-FB, TIP4P-FB |
 | Glycans | N- and O-linked sugars of the structure, with GLYCAM_06j: the tree and its GLYCAM names are read from the file |
+| Covalent ligands | a ligand bonded to a cysteine, built with its residue as one unit: charges fitted on a capped model cut out of the structure |
 | Ligands, lipids, nucleic acids | GAFF2 with AM1-BCC or CGenFF (from its stream file), 46 Lipid21 or 41 CHARMM36 lipids or CHARMM36 lipids, OL21/OL15/bsc1, OL3/ROC/Shaw |
 | Structure | point mutations, phosphorylated residues, protonation at a pH (PROPKA), disulfides, caps, short loops |
 | Box | cubic, rectangular, truncated octahedron; 2 or 4 fs steps |

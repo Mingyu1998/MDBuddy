@@ -33,6 +33,17 @@ def amber_prefix() -> Optional[Path]:
     return None
 
 
+def amber_file(relative: str) -> Path:
+    """A file that comes with AmberTools, such as a residue library."""
+    prefix = amber_prefix()
+    if not prefix:
+        raise ToolError("AmberTools was not found; set MDBUDDY_AMBER to its environment")
+    path = prefix / relative
+    if not path.is_file():
+        raise ToolError(f"this AmberTools has no {relative} (looked in {prefix})")
+    return path
+
+
 def environment() -> dict:
     """The environment for AmberTools programs."""
     prefix = amber_prefix()

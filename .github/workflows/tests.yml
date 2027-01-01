@@ -101,7 +101,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        example: [t4l_benzene_aa, t4l_benzene_charmm_aa, glycopeptide_aa, kcsa_membrane_aa, br_charmm_membrane_aa]
+        example: [t4l_benzene_aa, t4l_benzene_charmm_aa, glycopeptide_aa, covalent_cysteine_aa, kcsa_membrane_aa,
+                  br_charmm_membrane_aa]
     defaults:
       run:
         shell: bash -el {0}

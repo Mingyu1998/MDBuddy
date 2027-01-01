@@ -15,7 +15,7 @@ from typing import Optional
 
 from ..provenance import CommandError
 from . import tools
-from . import glycans
+from . import covalent, glycans
 from .chemistry import PHOSPHO, key
 from .prepare import NUCLEOTIDES, Complex
 from .spec import DNA_FF, PROTEIN_FF, RNA_FF, SALTS, WATERS
@@ -153,8 +153,12 @@ def header(spec, cx: Complex) -> list[str]:
     return lines
 
 
-def solute_lines(cx: Complex, bonds: list, table: list[dict], work: Path, ligands: Path) -> tuple[list[str], list[str]]:
-    """tleap commands that load the solute, and the names of its units in order."""
+def solute_lines(cx: Complex, bonds: list, table: list[dict], work: Path, ligands: Path,
+                 modified: tuple = ()) -> tuple[list[str], list[str]]:
+    """tleap commands that load the solute, and the names of its units in order.
+
+    ``modified`` names the residues that a covalent ligand is part of: each is loaded as a unit of its own, with
+    the ends of an amino acid, so that it sits in the chain like any other residue."""
     units_gly = glycans.tree(cx.glycans, cx.polymer) if cx.glycans else []
     segments, _ = numbered(cx, rename=glycans.protein_renames(units_gly, cx.polymer))
     # every sugar is its own group: tleap bonds residues that follow one another in a file, which for a branched
@@ -163,6 +167,11 @@ def solute_lines(cx: Complex, bonds: list, table: list[dict], work: Path, ligand
     glycan_groups, glycan_number, caps = _glycan_groups(units_gly, polymer_residues)
     _pdb(work / "polymer.pdb", segments + glycan_groups)
     lines, units = ["polymer = loadpdb polymer.pdb"], ["polymer"]
+    for name in modified:
+        folder = f"../{ligands.name}/{name}"
+        lines[:0] = [f"loadamberparams {folder}/{name}.frcmod", f"{name} = loadmol2 {folder}/{name}_unit.mol2",
+                     f"set {name} head {name}.1.N", f"set {name} tail {name}.1.C",
+                     f"set {name}.1 connect0 {name}.1.N", f"set {name}.1 connect1 {name}.1.C"]
     number = {(r["chain"], r["resid"], r["icode"]): r["new"] for r in reversed(table) if r["resname"] not in ("ACE", "NME")}
     for a, b in bonds:
         lines.append(f"bond polymer.{number[a]}.SG polymer.{number[b]}.SG")
@@ -216,7 +225,7 @@ def pack(spec, work: Path, solute_pdb: str, lock, entry, charmm: bool = False) -
 
 
 def pack_membrane(spec, cx: Complex, bonds: list, table: list[dict], work: Path, ligands: Path, lock, entry) -> dict:
-    lines, units = solute_lines(cx, bonds, table, work, ligands)
+    lines, units = solute_lines(cx, bonds, table, work, ligands, covalent.units(spec))
     tleap(header(spec, cx) + lines + [f"solute = combine {{ {' '.join(units)} }}", "savepdb solute solute_h.pdb",
                                       "saveamberparm solute solute.prmtop solute.rst7"], "solute", work, lock, entry)
     pack(spec, work, "solute_h.pdb", lock, entry)
@@ -259,7 +268,8 @@ def split_packed(work: Path, lipid_residues: set, water: str) -> dict:
 
 def solvate(spec, cx: Complex, bonds: list, table: list[dict], work: Path, ligands: Path, packed: dict, lock, entry) -> dict:
     """First tleap run: solute, crystal water and new water (or the packed membrane)."""
-    lines, units = solute_lines(cx, bonds, table, work, ligands)
+    modified = covalent.units(spec)
+    lines, units = solute_lines(cx, bonds, table, work, ligands, modified)
     box = []
     if packed:
         lines.append("lipids = loadpdb lipids.pdb")
@@ -302,7 +312,7 @@ def solvate(spec, cx: Complex, bonds: list, table: list[dict], work: Path, ligan
     ions = json.loads((work / "ions_result.json").read_text())
 
     # second run: the same solute, then ions and the water that is left
-    lines, units = solute_lines(cx, bonds, table, work, ligands)
+    lines, units = solute_lines(cx, bonds, table, work, ligands, modified)
     if packed:
         lines.append("lipids = loadpdb lipids.pdb")
         units.append("lipids")

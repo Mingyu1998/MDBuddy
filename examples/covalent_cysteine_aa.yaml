@@ -1,0 +1,18 @@
+# Cathepsin K with a methylthio group on its catalytic cysteine (PDB 3KKU): a covalent ligand.
+# The reagent (S-methyl methanesulfonothioate) left only a methylthio group behind, so the bound form is a
+# disulfide to the side chain. MDBuddy builds the ligand and CYS25 as one residue.
+#   mdbuddy atomistic build examples/covalent_cysteine_aa.yaml
+mdbuddy_atomistic: 1
+name: covalent_cysteine_aa
+structure:
+  source: rcsb
+  id: 3kku
+  remove: [B95]             # the other ligand in the structure, which is not bonded to the protein
+ligands:
+  - resname: Z22
+    smiles: "[*]SC"         # as bound: [*] is the cysteine's SG
+    charge: 0
+    covalent: "A:CYS25"
+forcefield: {protein: ff14SB, water: tip3p}   # a covalent ligand needs ff14SB
+solvent: {shape: cubic, padding_nm: 1.0, concentration: 0.15}
+simulation: {temperature: 300, production_ns: 100}

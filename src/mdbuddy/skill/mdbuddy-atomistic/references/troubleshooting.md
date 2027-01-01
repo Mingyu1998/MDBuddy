@@ -4,6 +4,9 @@
 |---|---|
 | "the structure has groups that the spec does not mention" | Decide for each one: `ligands` (with SMILES) or `structure.remove`. Look up what it is first; a cofactor may be essential |
 | "the structure has missing loops" | Set `structure.gaps`, see SKILL.md |
+| "is covalently bound to the protein" | Say which residue with `covalent:` and draw the bound form with `[*]`, see `ligands.md`, or leave it out with `structure.remove` |
+| "these atoms are on top of each other" | Two positions of the same thing in the file (a partly occupied ligand and a water, or two side-chain conformations). Drop one with `structure.remove`, or set `structure.keep_waters: false` |
+| "MDBuddy builds a covalent ligand on CYS only" | Other residues need parameters that have not been checked here. CHARMM-GUI's PDB Manipulator covers more |
 | "the glycans of this structure cannot be read" | The sugars do not say what they are with certainty: the name and the anomeric centre disagree, a sugar hangs off something that is not a glycosylation site, or the linkage is one GLYCAM has no residue for. The message names each; `glycans.md` has the table. `structure.glycans: remove` leaves them out |
 | "cannot be used with glycans" / "pdb2gmx cannot make a glycosidic bond" | Glycans need an AMBER force field, `protein: ff14SB`. See `glycans.md` |
 | "mutation ...: residue is X, not Y" | The numbering differs from the PDB file's (often UniProt numbering). Check with the user |

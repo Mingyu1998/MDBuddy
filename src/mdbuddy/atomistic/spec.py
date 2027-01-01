@@ -130,7 +130,7 @@ CHOICES = {
     "solvent.shape": SHAPES, "solvent.salt": tuple(SALTS), "simulation.timestep_fs": (1, 2, 4),
     "membrane.topology": ("positive_inside", "as_found", "flip"),
 }
-LIGAND_KEYS = ("resname", "smiles", "charge", "cgenff", "qm")
+LIGAND_KEYS = ("resname", "smiles", "charge", "cgenff", "qm", "covalent")
 QM_KEYS = ("charges", "parameters")  # results of quantum-chemical work, which replace the automatic values
 _NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 
@@ -372,6 +372,17 @@ def _check_ligands(d: dict, problems: list[str]) -> None:
             elif not charmm:
                 problems.append(f"{at}.cgenff: CGenFF belongs with charmm36m. AMBER force fields use GAFF, which MDBuddy assigns "
                                 "itself; leave it out")
+        if lig.get("covalent") is not None:
+            if not isinstance(lig["covalent"], str) or ":" not in lig["covalent"]:
+                problems.append(f"{at}.covalent: {lig['covalent']!r} should name the residue the ligand is bonded to, "
+                                "as CHAIN:NUMBER (for example A:25) or CHAIN:NAMENUMBER (A:CYS25)")
+            elif charmm:
+                problems.append(f"{at}.covalent: a covalent ligand is built as a modified residue with GAFF "
+                                "parameters, which needs an AMBER protein force field (ff14SB). For charmm36m the "
+                                "residue needs a patch, which pdb2gmx does not apply")
+            elif "[*]" not in str(lig.get("smiles", "")):
+                problems.append(f"{at}.smiles: a covalent ligand is drawn as it is after the reaction, with a single "
+                                "`[*]` where it is bonded to the protein's side chain")
         qm = lig.get("qm")
         if qm is not None and not (isinstance(qm, dict) and qm and all(isinstance(v, str) for v in qm.values())):
             problems.append(f"{at}.qm: {qm!r} should name result files: {{charges: FILE, parameters: FILE}}, or one of the two")
@@ -506,6 +517,7 @@ structure:
 
 # ligands:                # SMILES in the protonation state to simulate, and its charge
 #   - {{resname: BNZ, smiles: "c1ccccc1", charge: 0}}   # charmm36m also needs cgenff: BNZ.str
+#   - {{resname: LIG, smiles: "[*]CC(=O)N...", charge: 0, covalent: "A:25"}}   # bonded to a cysteine
 
 forcefield:
   protein: ff19SB         # ff19SB | ff14SB | ff15ipq | fb15 | charmm36m

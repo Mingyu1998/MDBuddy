@@ -14,6 +14,7 @@ from pathlib import Path
 
 from ..provenance import CommandError, sha256
 from . import tools
+from . import covalent
 from .amber import run_script, script
 from .prepare import Complex
 
@@ -46,6 +47,7 @@ def _take(spec, given, folder: Path, name: str, lock):
 def parameters(spec, cx: Complex, work: Path, lock, entry) -> list[dict]:
     """Parametrise every ligand in its own folder under ``work``; returns what the report says about each."""
     jobs, ready = [], []
+    links = {l.resname: l for l in covalent.links(spec, cx.ligands, cx.polymer)}
     for lig in spec.ligands:
         name, qm = lig["resname"], lig.get("qm") or {}
         folder = work / name
@@ -55,6 +57,9 @@ def parameters(spec, cx: Complex, work: Path, lock, entry) -> list[dict]:
             copies.append(f"{name}_{i}.pdb")
             lines = [replace(a, record="HETATM").to_pdb_line(n) for n, a in enumerate(atoms, 1)]
             (folder / copies[-1]).write_text("\n".join(lines + ["END"]) + "\n")
+        if name in links:
+            _covalent_job(spec, links[name], cx, folder, lock, entry)
+            continue
         if _already_there(folder, name, lig, len(copies)):
             ready.append(name)
             continue
@@ -75,6 +80,23 @@ def parameters(spec, cx: Complex, work: Path, lock, entry) -> list[dict]:
             row["notes"] = [*row["notes"], "the parameters of the first replica were used again"]
     _shared_types(out)
     return out
+
+
+def _covalent_job(spec, link, cx: Complex, folder: Path, lock, entry) -> None:
+    """Build the modified residue of one covalent ligand: its capped model, parameters and charges."""
+    ligand = next(l for l in cx.ligands if l[0].resname.upper() == link.resname)
+    library = tools.amber_file("dat/leap/lib/amino12.lib")
+    atoms, config = covalent.job(spec, link, cx.polymer, ligand, library)
+    lines = [replace(a, record="ATOM", chain=" ", resid=1).to_pdb_line(i) for i, a in enumerate(atoms, 1)]
+    (folder / config["model"]).write_text("\n".join(lines + ["END"]) + "\n")
+    lig = next(l for l in spec.ligands if l["resname"].upper() == link.resname)
+    qm = lig.get("qm") or {}
+    script("ligand_common.py", folder)
+    run_script("covalent.py", {**config, "forcefield": spec.ff["ligand"],
+                               "qm_charges": _take(spec, qm.get("charges"), folder, f"{link.resname}_qm_charges", lock),
+                               "qm_parameters": _take(spec, qm.get("parameters"), folder,
+                                                      f"{link.resname}_qm_parameters", lock)},
+               folder, ("rdkit",), lock, entry)
 
 
 def _already_there(folder: Path, name: str, lig: dict, copies: int) -> bool:

@@ -16,7 +16,7 @@ from .. import prepare as cg_prepare
 from ..provenance import CommandError
 from ..prepare import HEAVY_ATOMS, PARENT, convert, _pick_altlocs
 from ..structure import DUMMY_RESNAMES, WATER_RESNAMES, Atom, read_pdb
-from . import chemistry, glycans
+from . import chemistry, covalent, glycans
 from .chemistry import PHOSPHO, Key, key, label, residues
 
 NUCLEOTIDES = {"DA", "DC", "DG", "DT", "A", "C", "G", "U"}
@@ -26,6 +26,8 @@ ADDITIVES = {"GOL", "EDO", "PEG", "PGE", "PG4", "1PE", "P6G", "PE4", "PE8", "15P
              "DMS", "MPD", "MRD", "IPA", "EOH", "MOH", "BME", "DTT", "TRS", "MES", "EPE", "BTB", "IOD", "BR", "NO3", "SCN",
              "AZI", "IMD", "UNX", "NH4", "TLA", "MLI", "DIO", "BU3", "CXS", "NHE", "XE", "KR", "CS", "RB"}
 WATER_SHELL = 4.0   # Angstrom: crystal waters further from the solute are replaced by the new solvent
+WATER_CLASH = 2.2   # and one this close to the solute is an alternative position of it, not a water
+WATER_APART = 1.8   # as is one this close to another crystal water
 PEPTIDE = 2.0       # Angstrom: longer C-N distances are breaks in the chain
 PHOSPHODIESTER = 2.5
 CLASH = 2.0
@@ -181,20 +183,44 @@ def clean(spec, in_pdb: Path) -> tuple[Complex, dict, list[str]]:
                            "`structure.glycans: remove`")
     ligands = list(residues(ligand_atoms).values())
     near = _Near(polymer, COVALENT)
+    declared = covalent.declared(spec)
     for l in ligands:
-        if any(near(a) for a in l):
-            raise PrepareError(f"ligand {label(key(l[0]), l[0].resname)} is covalently bound to the protein, which MDBuddy cannot "
-                               "build yet. CHARMM-GUI's PDB Manipulator can")
+        if any(near(a) for a in l) and l[0].resname.upper() not in declared:
+            raise PrepareError(f"ligand {label(key(l[0]), l[0].resname)} is covalently bound to the protein. To build it, say "
+                               "which residue it is bonded to and draw the bound form:\n"
+                               f"  ligands: [{{resname: {l[0].resname.upper()}, smiles: \"[*]...\", charge: 0, "
+                               "covalent: \"A:25\"}}]\n"
+                               "The `[*]` marks the bond to the side chain. `structure.remove` leaves it out instead")
+    covalent_links = covalent.links(spec, ligands, polymer)
+    if covalent_links:
+        report_covalent = [{"ligand": l.resname, "residue": label(l.residue, l.residue_name),
+                            "bond": f"{l.ligand_atom} - {l.residue_atom}"} for l in covalent_links]
+    else:
+        report_covalent = []
     solute = polymer + ligand_atoms + ions
+    overlapping = 0
     if s["keep_waters"]:
         near = _Near(solute, WATER_SHELL)
-        kept = [w for w in waters if near(w)]
+        clash = _Near(solute, WATER_CLASH)
+        # a crystal water on top of the solute is a second position of an atom of it, not a water: a structure
+        # models a partly occupied ligand and a water in the same place, and keeping both ruins the first step
+        kept = []
+        for w in waters:
+            if not near(w) or clash(w):
+                overlapping += bool(near(w) and clash(w))
+                continue
+            if any(_distance2(w, other) < WATER_APART ** 2 for other in kept):
+                overlapping += 1
+                continue
+            kept.append(w)
     else:
         kept = []
     report = {"chains": sorted({a.chain for a in polymer}), "converted": {k: len(v) for k, v in converted.items()},
               "removed": dropped, "ligands": [label(key(l[0]), l[0].resname) for l in ligands],
               "ions": [label(key(a), a.resname) for a in ions],
-              "crystal_waters": {"kept": len(kept), "replaced_by_new_solvent": len(waters) - len(kept)}}
+              "crystal_waters": {"kept": len(kept), "replaced_by_new_solvent": len(waters) - len(kept) - overlapping,
+                                 "overlapping_dropped": overlapping},
+              "covalent": report_covalent}
     if glycan_residues:
         glycans.check_force_field(spec.ff["protein"])
         units = glycans.tree(glycan_residues, polymer)

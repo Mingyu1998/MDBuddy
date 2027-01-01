@@ -36,6 +36,7 @@ Propose the defaults in one table and ask for changes, instead of one question a
 | Missing loops | `stop` | The build lists them; then choose, see below |
 | Force field and water | ff19SB + OPC; ff14SB + TIP3P with a membrane | `references/forcefields.md` explains the choices. CHARMM36m also builds membranes, with its own lipid set. Follow the user's earlier work or the field's habit if there is one |
 | Ligands | must be declared | SMILES in the right protonation state and its charge, see below |
+| Covalent ligand | must be declared | `covalent: "A:CYS25"` and the bound form as SMILES with `[*]`; cysteine and ff14SB only. `references/ligands.md` |
 | Glycans | `stop` | Sugars in the file (NAG at an N-X-S/T sequon, a tree, a sugar in a binding site): `keep` builds them with GLYCAM_06j and needs ff14SB, `remove` leaves them out. `references/glycans.md` |
 | Box | cubic, 1.2 nm | `octahedron` needs about 30 % less water for a round protein |
 | Salt | 0.15 M NaCl + neutralising ions | |
@@ -54,6 +55,8 @@ cyclohexane. So every ligand needs a SMILES and a charge.
 - Charges or torsions from quantum chemistry go under `qm:`. All of this is in `references/ligands.md`.
 - Groups the user does not want go under `structure.remove`. Usual crystallisation additives
   (glycerol, sulfate, PEG, ...) are removed without asking, and reported.
+- A ligand bonded to the protein needs `covalent:` and the **bound** form as SMILES (`[*]` marks the bond). The
+  reaction has changed the molecule, and the file does not say how; `references/ligands.md` has the details.
 
 ### Glycans
 A sugar is read out of the structure: which anomeric carbon is bonded to which hydroxyl gives the tree, and the
@@ -159,6 +162,7 @@ count from 1. Use the original numbers when you talk to the user.
 - `analyse` is a health check of one run, not an analysis for a paper.
 - No covalently bound ligands, haem or metal-organic centres. The build stops at them.
 - Glycans: with an AMBER force field only, and one of the sugars in `references/glycans.md`.
+- Covalent ligands: on a cysteine, with ff14SB. The user says what the bound form is; MDBuddy never guesses it.
 - Membranes: flat bilayers of Lipid21 lipids.
 - No free energy, enhanced sampling or QM/MM input. CHARMM-GUI has those.
 - Loops from `gaps: build` are rough models, not predictions.

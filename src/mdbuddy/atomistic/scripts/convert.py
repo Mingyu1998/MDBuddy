@@ -178,8 +178,38 @@ if "gromacs" in cfg["engines"]:
             if len(members):
                 rows = [f"{i + 1}" for i in members]
                 fh.write(f"[ {name} ]\n" + "\n".join(" ".join(rows[i:i + 15]) for i in range(0, len(rows), 15)) + "\n")
+def closest_contacts(structure, limit=1.2):
+    """Pairs of heavy atoms that are not bonded and closer than the limit: always a mistake, never chemistry.
+
+    A structure can hold a partly occupied ligand and a water in the same place, or two positions of a side
+    chain, and keeping both puts two atoms on top of each other. Minimisation cannot undo that."""
+    xyz = np.array(structure.coordinates)
+    heavy = np.array([i for i, a in enumerate(structure.atoms) if a.atomic_number > 1])
+    if not len(heavy):
+        return []
+    points = xyz[heavy]
+    cells = {}
+    for n, p in enumerate(np.floor(points / limit).astype(int)):
+        cells.setdefault(tuple(p), []).append(n)
+    bonded = {frozenset((b.atom1.idx, b.atom2.idx)) for b in structure.bonds}
+    out = []
+    for cell, members in cells.items():
+        around = [m for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1)
+                  for m in cells.get((cell[0] + dx, cell[1] + dy, cell[2] + dz), ())]
+        for n in members:
+            for m in around:
+                i, j = heavy[n], heavy[m]
+                if i < j and frozenset((i, j)) not in bonded and np.linalg.norm(points[n] - points[m]) < limit:
+                    a, b = structure.atoms[i], structure.atoms[j]
+                    out.append({"atoms": [f"{a.residue.name}{a.residue.number}.{a.name}",
+                                          f"{b.residue.name}{b.residue.number}.{b.name}"],
+                                "distance_A": round(float(np.linalg.norm(points[n] - points[m])), 2)})
+    return sorted(out, key=lambda r: r["distance_A"])
+
+
 mass = sum(a.mass for a in s.atoms)
 json.dump({"atoms": len(s.atoms), "charge": round(float(sum(a.charge for a in s.atoms)), 6),
            "box_A": [round(float(b), 3) for b in s.box], "correction_maps": len({id(c.type) for c in s.cmaps}),
-           "density_g_cm3": round(mass * 1.66053907e-24 / (cell_volume(s.box) * 1e-24), 3)},
+           "density_g_cm3": round(mass * 1.66053907e-24 / (cell_volume(s.box) * 1e-24), 3),
+           "clashes": closest_contacts(s)[:8]},
           open("convert_result.json", "w"), indent=1)

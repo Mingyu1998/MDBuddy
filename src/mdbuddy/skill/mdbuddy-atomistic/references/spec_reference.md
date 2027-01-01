@@ -30,6 +30,8 @@ structure:
 ligands: []                 # - {resname: BNZ, smiles: "c1ccccc1", charge: 0}, see ligands.md. Optional keys of each:
                             #   cgenff: BNZ.str                     CGenFF stream file (charmm36m only)
                             #   qm: {charges: FILE, parameters: FILE}   results of quantum chemistry, one or both
+                            #   covalent: "A:CYS25"                 bonded to that residue; the SMILES is then the
+                            #                                       bound form, with [*] where it joins (ff14SB)
 
 membrane:                   # only with system: membrane
   lipids: {POPC: 1}         # both leaflets; or upper: and lower: separately
