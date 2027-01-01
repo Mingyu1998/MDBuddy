@@ -247,7 +247,7 @@ def solvate(spec, cx: Complex, bonds: list, table: list[dict], work: Path, ligan
                                          "free_residues": sorted(MEMBRANE_RESIDUES | {"WAT"}), "steps": 400, "rounds": 8},
                    work, ("openmm", "scipy"), lock, entry)
     cation, anion = SALTS[spec.solvent["salt"]]
-    config = {"prmtop": "solvated.prmtop", "rst7": "solvated.rst7", "coordinates": relaxed, "seed": spec.seed,
+    config = {"prmtop": "solvated.prmtop", "rst7": "solvated.rst7", "coordinates": relaxed, "seed": spec.run_seed,
               "cation": cation, "anion": anion, "concentration": spec.solvent["concentration"],
               "crystal_waters": len(cx.waters)}
     run_script("place_ions.py", config, work, ("parmed", "scipy"), lock, entry)

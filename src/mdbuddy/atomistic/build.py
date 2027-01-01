@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import csv
 import json
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Callable
+from typing import Callable, Optional
 
 from .. import fetch
 from ..pipeline import BuildError, grompp_messages, place_protein
@@ -24,7 +25,9 @@ TOLERANCE = {"bonds and angles": (3.0, 3e-4), "dihedrals": (3.0, 3e-4), "correct
              "nonbonded": (20.0, 6e-4)}
 
 
-def build(spec, force: bool = False, check: bool = True, log: Callable[[str], None] = print) -> dict:
+def build(spec, force: bool = False, check: bool = True, log: Callable[[str], None] = print,
+          reuse: Optional[Path] = None) -> dict:
+    """``reuse``: an earlier build of the same system whose ligand parameters this one may take (a replica)."""
     out = spec.output_dir()
     ligand_files = ligand_stage.files(spec)
     missing = [str(p) for p in ligand_files if not p.is_file()]
@@ -39,6 +42,11 @@ def build(spec, force: bool = False, check: bool = True, log: Callable[[str], No
             raise BuildError(f"{out} contains files that the build needs as input; choose another output_dir")
         clear_previous_build(out)
     out.mkdir(parents=True, exist_ok=True)
+    if reuse and Path(reuse).resolve() != out:
+        for name in ("04_ligands",):
+            source = Path(reuse) / name
+            if source.is_dir() and not (out / name).exists():
+                shutil.copytree(source, out / name)
     lock = Lock(out / LOCK)
     lock.data.update(kind="atomistic", spec=spec.data)
     lock.save()

@@ -7,6 +7,7 @@ mdbuddy_atomistic: 1        # required: marks an all-atom spec
 name: system                # also the output folder
 output_dir: null            # another folder, relative to the spec
 seed: 2026                  # same seed, same system: ion positions, rebuilt atoms, velocities
+replica: 0                  # added to the seed: another replica of the same system (set by `mdbuddy compare`)
 system: solution            # solution | membrane
 
 structure:

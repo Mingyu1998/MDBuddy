@@ -114,6 +114,28 @@ A build starts at about 0.8 g/cm3 when tleap solvated it (it leaves a gap at the
 1.0 when GROMACS did. The NPT stages contract it; after equilibration the density should be about 1.0.
 Exit status 3 means there was a warning, 0 none.
 
+## Step 6: one system in several conditions
+
+```bash
+mdbuddy compare check study.yaml     # what will be built
+mdbuddy compare build study.yaml     # <name>/<variant>/r1 ... rN
+<name>/run_all.sh                    # then: mdbuddy compare report study.yaml
+```
+
+```yaml
+name: water_models
+base: t4l.yaml           # an all-atom spec: the study knows it by `mdbuddy_atomistic: 1`
+replicas: 3
+variants:
+  opc: {}                # the first variant is the reference
+  tip3p: {forcefield: {water: tip3p}}
+```
+
+The report gives mean ± standard error over the replicas and a 95 % interval for each difference; "not resolved"
+means these runs cannot tell, not that there is no difference. All-atom replicas differ in the positions of the
+ions and in the starting velocities only, because everything else in the build is deterministic: say that when
+it matters. Details, and the list of quantities: `../mdbuddy/references/compare.md`.
+
 `residues.csv` translates between the original residue numbers and those in the topology, which
 count from 1. Use the original numbers when you talk to the user.
 

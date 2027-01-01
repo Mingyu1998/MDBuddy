@@ -476,7 +476,8 @@ def main(argv=None) -> int:
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_analyse)
 
-    p = sub.add_parser("compare", help="one protein in several conditions with replicas: build, follow, compare")
+    p = sub.add_parser("compare", help="one system in several conditions with replicas (Martini or all-atom): "
+                       "build, follow, compare")
     p.add_argument("action", choices=("check", "build", "status", "report"),
                    help="check: read the study file; build: build every system; status: how far the runs are; "
                         "report: compare the finished runs")

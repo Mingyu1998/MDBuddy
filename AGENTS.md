@@ -22,7 +22,7 @@ For **all-atom** systems (GROMACS, AMBER, OpenMM) follow `skills/mdbuddy-atomist
   incl. the `coby:` passthrough; also the self-assembly soup), `nanodisc` (belts, disc checks), `assemble` (GROMACS folder,
   validation), `mdp`. `workspace` guards the build folder (what `--force` may delete, what `--from`
   may reuse, the `inputs/` copies). Also `lipids` (names across Martini versions), `selfassembly` and `analyse` (post-run checks),
-  `study` (comparison studies: variants, replicas, run scripts) and `compare` (their statistics),
+  `study` (comparison studies: variants, replicas, run scripts; Martini and all-atom) and `compare` (their statistics),
   `viewer` (HTML placement viewer), `mcp_server` (stdlib MCP server), `cli`.
 - `src/mdbuddy/atomistic/`: the all-atom builder, separate from the Martini pipeline. `spec` (schema, force field and water
   tables), `chemistry` (mutations, protonation, disulfides), `prepare` (cleaning, gaps, caps, repair), `ligands` (GAFF, CGenFF,

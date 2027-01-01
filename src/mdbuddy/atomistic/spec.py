@@ -59,6 +59,7 @@ DEFAULTS: dict[str, Any] = {
     "name": "system",
     "output_dir": None,
     "seed": 2026,
+    "replica": 0,  # added to the seed: another placement of the ions and other starting velocities, same structure
     "system": "solution",
     "structure": {
         "source": "rcsb",
@@ -148,6 +149,13 @@ class AtomisticSpec:
     @property
     def seed(self) -> int:
         return int(self.data["seed"])
+
+    @property
+    def run_seed(self) -> int:
+        """Seed of everything that should differ between replicas: the ion positions and the starting velocities.
+
+        The structure, the parameters and the placement of water and lipids are the same in every replica."""
+        return self.seed + int(self.data["replica"])
 
     @property
     def protein(self) -> dict:  # the name that fetch.fetch_structure uses
@@ -394,9 +402,10 @@ def from_dict(user: dict, source_path: Optional[Path] = None) -> AtomisticSpec:
         problems.append(f"unsupported spec version {d['mdbuddy_atomistic']} (expected {SPEC_VERSION})")
     if not isinstance(d["name"], str) or not _NAME_RE.match(d["name"]):
         problems.append(f"name: {d['name']!r} should be a plain name (letters, digits, _ . -)")
-    if not isinstance(d["seed"], int) or isinstance(d["seed"], bool) or not 0 <= d["seed"] < 2**31 - 1:
-        problems.append(f"seed: {d['seed']!r} should be a whole number from 0 to {2**31 - 2}")
-        d["seed"] = DEFAULTS["seed"]
+    for key, high in (("seed", 2**31 - 2), ("replica", 100000)):
+        if not isinstance(d[key], int) or isinstance(d[key], bool) or not 0 <= d[key] <= high:
+            problems.append(f"{key}: {d[key]!r} should be a whole number from 0 to {high}")
+            d[key] = DEFAULTS[key]
 
     ff = d["forcefield"]
     if ff["protein"] is None:  # the pairs their developers recommend; Lipid21 was made with TIP3P
