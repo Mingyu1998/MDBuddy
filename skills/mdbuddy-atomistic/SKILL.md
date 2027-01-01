@@ -1,6 +1,6 @@
 ---
 name: mdbuddy-atomistic
-description: Build all-atom molecular dynamics systems for GROMACS, AMBER and OpenMM from a PDB structure, a scriptable alternative to CHARMM-GUI's Solution Builder, Membrane Builder, Ligand Reader and PDB Manipulator. Use when the user wants to set up, solvate or prepare an atomistic (all-atom) simulation of a protein, protein-ligand complex, nucleic acid or membrane protein; make point mutations or phosphorylated residues; choose protonation states at a pH; choose a force field (ff19SB, ff14SB, CHARMM36m, Lipid21, GAFF2, CGenFF, OL21) or a water model (TIP3P, OPC, SPC/E, TIP4P-Ew); get the same system for several simulation packages; or check that GROMACS, AMBER and OpenMM files give the same energy. For coarse-grained Martini systems use the mdbuddy skill instead.
+description: Build all-atom molecular dynamics systems for GROMACS, AMBER and OpenMM from a PDB structure, a scriptable alternative to CHARMM-GUI's Solution Builder, Membrane Builder, Ligand Reader, Glycan Reader and PDB Manipulator. Use when the user wants to set up, solvate or prepare an atomistic (all-atom) simulation of a protein, protein-ligand complex, glycoprotein, nucleic acid or membrane protein; make point mutations or phosphorylated residues; keep the N- or O-linked glycans of a structure (GLYCAM); choose protonation states at a pH; choose a force field (ff19SB, ff14SB, CHARMM36m, Lipid21, GAFF2, CGenFF, OL21) or a water model (TIP3P, OPC, SPC/E, TIP4P-Ew); get the same system for several simulation packages; or check that GROMACS, AMBER and OpenMM files give the same energy. For coarse-grained Martini systems use the mdbuddy skill instead.
 ---
 
 # MDBuddy atomistic: all-atom systems for GROMACS, AMBER and OpenMM
@@ -36,6 +36,7 @@ Propose the defaults in one table and ask for changes, instead of one question a
 | Missing loops | `stop` | The build lists them; then choose, see below |
 | Force field and water | ff19SB + OPC; ff14SB + TIP3P with a membrane | `references/forcefields.md` explains the choices. CHARMM36m also builds membranes, with its own lipid set. Follow the user's earlier work or the field's habit if there is one |
 | Ligands | must be declared | SMILES in the right protonation state and its charge, see below |
+| Glycans | `stop` | Sugars in the file (NAG at an N-X-S/T sequon, a tree, a sugar in a binding site): `keep` builds them with GLYCAM_06j and needs ff14SB, `remove` leaves them out. `references/glycans.md` |
 | Box | cubic, 1.2 nm | `octahedron` needs about 30 % less water for a round protein |
 | Salt | 0.15 M NaCl + neutralising ions | |
 | Engines | all three | List only what the user needs |
@@ -53,6 +54,17 @@ cyclohexane. So every ligand needs a SMILES and a charge.
 - Charges or torsions from quantum chemistry go under `qm:`. All of this is in `references/ligands.md`.
 - Groups the user does not want go under `structure.remove`. Usual crystallisation additives
   (glycerol, sulfate, PEG, ...) are removed without asking, and reported.
+
+### Glycans
+A sugar is read out of the structure: which anomeric carbon is bonded to which hydroxyl gives the tree, and the
+GLYCAM name follows from it. You do not name residues yourself.
+
+- `structure.glycans: keep` builds N-glycans on ASN and O-glycans on SER/THR, trees of any shape, and a free
+  sugar in a binding site. It needs an AMBER protein force field, **ff14SB**.
+- CHARMM36m cannot: `pdb2gmx` does not apply the patches a glycosidic bond needs. Say so before they choose it.
+- A sugar whose anomeric centre does not match the name it carries, an unusual linkage, a sugar on another
+  residue: the build stops and says which. Pass that on; it means the file is not what its names say.
+- `references/glycans.md` lists the sugars it can build and what each message means.
 
 ### Missing loops
 | `structure.gaps` | Meaning | When |
@@ -145,7 +157,8 @@ count from 1. Use the original numbers when you talk to the user.
   from the CGenFF program (`references/ligands.md`). MDBuddy can do neither.
 - MDBuddy runs no quantum chemistry. It says which ligand parameters need it and takes the results.
 - `analyse` is a health check of one run, not an analysis for a paper.
-- No covalently bound ligands, glycans, haem or metal-organic centres. The build stops at them.
+- No covalently bound ligands, haem or metal-organic centres. The build stops at them.
+- Glycans: with an AMBER force field only, and one of the sugars in `references/glycans.md`.
 - Membranes: flat bilayers of Lipid21 lipids.
 - No free energy, enhanced sampling or QM/MM input. CHARMM-GUI has those.
 - Loops from `gaps: build` are rough models, not predictions.

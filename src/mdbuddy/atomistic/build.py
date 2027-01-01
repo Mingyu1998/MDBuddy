@@ -187,6 +187,12 @@ def _say_structure(r: dict, log) -> None:
         log("    removed: " + ", ".join(f"{k} ({n} atoms)" for k, n in r["removed"].items()))
     if r["ligands"]:
         log(f"    ligands: {', '.join(r['ligands'])}")
+    if r.get("glycans"):
+        g = r["glycans"]
+        log(f"    glycans: {g['sugars']} sugars with GLYCAM_06j"
+            + (f" on {', '.join(g['sites'])}" if g["sites"] else "") + (f", {len(g['free'])} free" if g["free"] else ""))
+        for site, chain in g["glycans"].items():
+            log(f"      {site}: {' '.join(chain)}")
     if r["ions"]:
         log(f"    ions: {', '.join(r['ions'])}")
         if any(i.split(":")[1][:2] in ("ZN", "MG", "CA") for i in r["ions"]):

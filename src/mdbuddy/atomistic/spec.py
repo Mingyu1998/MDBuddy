@@ -21,6 +21,7 @@ SOURCES = ("rcsb", "opm", "file")
 ENGINES = ("gromacs", "amber", "openmm")
 SHAPES = ("cubic", "rectangular", "octahedron")
 GAPS = ("stop", "cap", "build", "charged")
+GLYCANS = ("stop", "keep", "remove")
 TERMINI = ("charged", "capped")
 ORIENTATIONS = ("opm", "as_is", "hydrophobic")
 
@@ -66,6 +67,7 @@ DEFAULTS: dict[str, Any] = {
         "protonation": {},
         "disulfides": "auto",
         "gaps": "stop",
+        "glycans": "stop",
         "max_loop": 12,
         "termini": "charged",
         "convert_residues": {},
@@ -122,6 +124,7 @@ NUMBERS = {  # key: (lowest, highest, hint)
 }
 CHOICES = {
     "system": SYSTEMS, "structure.source": SOURCES, "structure.gaps": GAPS, "structure.termini": TERMINI,
+    "structure.glycans": GLYCANS,
     "forcefield.protein": tuple(PROTEIN_FF), "forcefield.ligand": ("gaff2", "gaff", "cgenff"),
     "forcefield.dna": tuple(DNA_FF), "forcefield.rna": tuple(RNA_FF),
     "solvent.shape": SHAPES, "solvent.salt": tuple(SALTS), "simulation.timestep_fs": (1, 2, 4),
@@ -499,6 +502,7 @@ structure:
   ph: 7.0                 # decides protonation states (PROPKA); every unusual one is reported
   # protonation: {{"A:35": GLH}}   # overrides
   gaps: stop              # missing loops: stop | cap | build | charged
+  glycans: stop           # sugars in the file: stop | keep (build them) | remove
 
 # ligands:                # SMILES in the protonation state to simulate, and its charge
 #   - {{resname: BNZ, smiles: "c1ccccc1", charge: 0}}   # charmm36m also needs cgenff: BNZ.str

@@ -11,9 +11,11 @@ import re
 import shutil
 from dataclasses import replace
 from pathlib import Path
+from typing import Optional
 
 from ..provenance import CommandError
 from . import tools
+from . import glycans
 from .chemistry import PHOSPHO, key
 from .prepare import NUCLEOTIDES, Complex
 from .spec import DNA_FF, PROTEIN_FF, RNA_FF, SALTS, WATERS
@@ -75,11 +77,13 @@ def tleap(lines: list[str], name: str, work: Path, lock, entry) -> str:
     return text
 
 
-def numbered(cx: Complex, ions_first: bool = False) -> tuple[list[list], list[dict]]:
+def numbered(cx: Complex, ions_first: bool = False, rename: Optional[dict] = None) -> tuple[list[list], list[dict]]:
     """The segments with residues numbered from 1, as tleap will do, and the table back to the original numbers.
 
-    CHARMM systems have the ions of the structure before the ligands."""
+    CHARMM systems have the ions of the structure before the ligands. ``rename`` gives residues another name on
+    the way, which is how a glycosylated amino acid becomes NLN, OLS or OLT."""
     segments, table, n = [], [], 0
+    rename = rename or {}
     for seg in cx.segments:
         out, last = [], None
         for a in seg:
@@ -88,7 +92,7 @@ def numbered(cx: Complex, ions_first: bool = False) -> tuple[list[list], list[di
                 n += 1
                 table.append({"new": n, "chain": a.chain, "resid": a.resid, "icode": a.icode, "resname": a.resname})
                 last = k
-            out.append(replace(a, resid=n, icode="", chain=" "))
+            out.append(replace(a, resid=n, icode="", chain=" ", resname=rename.get(key(a), a.resname)))
         segments.append(out)
     ligands, ions = [l[0] for l in cx.ligands], list(cx.ions)
     for a in ions + ligands if ions_first else ligands + ions:
@@ -102,6 +106,29 @@ def _pdb(path: Path, groups: list[list]) -> None:
     for g in groups:
         lines += [a.to_pdb_line(len(lines) + 1 + i) for i, a in enumerate(g)] + ["TER"]
     path.write_text("\n".join(lines + ["END"]) + "\n")
+
+
+def _glycan_groups(units: list, first: int) -> tuple[list[list], dict, list[tuple]]:
+    """The sugars as groups of their own, numbered after the polymer's residues.
+
+    Returns the groups, {residue: its number in tleap} and the bonds to a cap. A glycan that is not attached to
+    the protein keeps its anomeric hydroxyl, and GLYCAM holds that oxygen as a residue of its own (ROH)."""
+    groups, number, caps = [], {}, []
+    n = first
+    for unit in units:
+        atoms = unit.renamed()
+        if unit.capped:
+            hydroxyl = "O1" if unit.anomeric == "C1" else "O2"
+            cap = [a for a in atoms if a.name == hydroxyl]
+            atoms = [a for a in atoms if a.name != hydroxyl]
+            if cap:
+                n += 1
+                groups.append([replace(cap[0], resname=glycans.CAP, name="O1", resid=n, chain=" ", icode="")])
+                caps.append((n, unit.key))
+        n += 1
+        number[unit.key] = n
+        groups.append([replace(a, resid=n, chain=" ", icode="") for a in atoms])
+    return groups, number, caps
 
 
 def header(spec, cx: Complex) -> list[str]:
@@ -118,6 +145,8 @@ def header(spec, cx: Complex) -> list[str]:
         lines.append(f"source {RNA_FF[ff['rna']]}")
     if spec.ligands:
         lines.append(f"source leaprc.{ff['ligand']}")
+    if cx.glycans:
+        lines.append("source leaprc.GLYCAM_06j-1")
     if spec.is_membrane:
         lines.append("source leaprc.lipid21")
     lines.append(f"source {WATERS[ff['water']]['leaprc']}")
@@ -126,12 +155,24 @@ def header(spec, cx: Complex) -> list[str]:
 
 def solute_lines(cx: Complex, bonds: list, table: list[dict], work: Path, ligands: Path) -> tuple[list[str], list[str]]:
     """tleap commands that load the solute, and the names of its units in order."""
-    segments, _ = numbered(cx)
-    _pdb(work / "polymer.pdb", segments)
+    units_gly = glycans.tree(cx.glycans, cx.polymer) if cx.glycans else []
+    segments, _ = numbered(cx, rename=glycans.protein_renames(units_gly, cx.polymer))
+    # every sugar is its own group: tleap bonds residues that follow one another in a file, which for a branched
+    # glycan would be the wrong bonds, so each one ends with TER and every bond is named below
+    polymer_residues = len({(a.resid, a.icode, a.chain) for s in segments for a in s})
+    glycan_groups, glycan_number, caps = _glycan_groups(units_gly, polymer_residues)
+    _pdb(work / "polymer.pdb", segments + glycan_groups)
     lines, units = ["polymer = loadpdb polymer.pdb"], ["polymer"]
     number = {(r["chain"], r["resid"], r["icode"]): r["new"] for r in reversed(table) if r["resname"] not in ("ACE", "NME")}
     for a, b in bonds:
         lines.append(f"bond polymer.{number[a]}.SG polymer.{number[b]}.SG")
+    for cap, which in caps:
+        lines.append(f"bond polymer.{cap}.O1 polymer.{glycan_number[which]}.{next(u.anomeric for u in units_gly if u.key == which)}")
+    for unit in units_gly:
+        if unit.parent is None:
+            continue
+        parent = glycan_number.get(unit.parent) or number[unit.parent]
+        lines.append(f"bond polymer.{parent}.{unit.parent_atom} polymer.{glycan_number[unit.key]}.{unit.anomeric}")
     counts: dict[str, int] = {}
     for l in cx.ligands:
         name = l[0].resname.upper()

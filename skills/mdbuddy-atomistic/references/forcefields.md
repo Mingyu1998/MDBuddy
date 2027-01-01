@@ -53,6 +53,9 @@ when the spec is validated rather than hours later.
 | Others | CHL1 (cholesterol) | CHL1 |
 | | 46 lipids | 41 lipids |
 
+**Glycans** use GLYCAM_06j, with an AMBER protein force field (ff14SB). `glycans.md` says which sugars, which
+sites, and why ff19SB and CHARMM36m are refused.
+
 Sphingomyelin (PSM, SSM) is refused although both steps can make it: the packing leaves a third of the lipids
 overlapping, and the Lipid21 residues of a sphingomyelin cancel only to 1.6e-4, which GROMACS refuses. The reason
 is in the table and in `mdbuddy atomistic lipids`.

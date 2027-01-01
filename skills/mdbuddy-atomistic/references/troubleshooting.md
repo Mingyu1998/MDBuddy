@@ -4,6 +4,8 @@
 |---|---|
 | "the structure has groups that the spec does not mention" | Decide for each one: `ligands` (with SMILES) or `structure.remove`. Look up what it is first; a cofactor may be essential |
 | "the structure has missing loops" | Set `structure.gaps`, see SKILL.md |
+| "the glycans of this structure cannot be read" | The sugars do not say what they are with certainty: the name and the anomeric centre disagree, a sugar hangs off something that is not a glycosylation site, or the linkage is one GLYCAM has no residue for. The message names each; `glycans.md` has the table. `structure.glycans: remove` leaves them out |
+| "cannot be used with glycans" / "pdb2gmx cannot make a glycosidic bond" | Glycans need an AMBER force field, `protein: ff14SB`. See `glycans.md` |
 | "mutation ...: residue is X, not Y" | The numbering differs from the PDB file's (often UniProt numbering). Check with the user |
 | "the SMILES has charge ..., but the spec says ..." | One of them is wrong. Ask which protonation state is meant |
 | "the structure has N heavy atoms, the SMILES M" | Atoms are missing in the structure, or it is another molecule |

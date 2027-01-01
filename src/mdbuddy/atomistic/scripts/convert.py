@@ -40,17 +40,41 @@ def cell_volume(box):
                                      + 2 * math.cos(al) * math.cos(be) * math.cos(ga)))
 
 
-def fix_pairs(structure, path):
+def scalings(structure):
+    """The (scee, scnb) pairs the 1-4 interactions of this system are scaled by, and how many use each."""
+    counted = {}
+    for d in structure.dihedrals:
+        if d.type is not None and not d.ignore_end:
+            k = (round(d.type.scee or 1.0, 6), round(d.type.scnb or 1.0, 6))
+            counted[k] = counted.get(k, 0) + 1
+    return counted
+
+
+def unify_scee(structure, main):
+    """Give every dihedral the same 1-4 charge scaling, and return a function that puts the old ones back.
+
+    ParmEd refuses to write a GROMACS topology whose 1-4 charges are scaled differently from one dihedral to
+    the next, which is what a glycoprotein is: GLYCAM scales by 1.0, the protein force field by 1.2. The
+    difference is put back into the file afterwards, per pair, by fix_pairs.
+    """
+    types = {id(d.type): d.type for d in structure.dihedrals if d.type is not None}
+    saved = [(t, t.scee) for t in types.values()]
+    for t in types.values():
+        t.scee = main
+    return lambda: [setattr(t, "scee", v) for t, v in saved]
+
+
+def fix_pairs(structure, path, main):
     """Write the parameters of every 1-4 pair into the GROMACS topology.
 
-    AMBER scales the 1-4 Lennard-Jones energy per dihedral (1/scnb). GROMACS has one factor for the whole
-    file (fudgeLJ), so when a force field mixes factors, as Lipid21 does, ParmEd writes fudgeLJ = 1 and the
-    pairs keep their full energy: a silent error of thousands of kJ/mol. Each pair therefore gets its own
-    sigma and epsilon here, which GROMACS uses instead of the factor.
+    AMBER scales the 1-4 Lennard-Jones energy per dihedral (1/scnb) and its charges by 1/scee. GROMACS has one
+    factor of each for the whole file (fudgeLJ, fudgeQQ), so when a force field mixes them, as Lipid21 and
+    GLYCAM do, the pairs would silently keep the wrong energy: thousands of kJ/mol. Each pair therefore gets
+    its own parameters here, which GROMACS uses instead of the factors: sigma and epsilon (pair function 1),
+    and where the charge scaling differs from the rest of the file, its own charges and factor as well
+    (function 2, "extra LJ or Coulomb pair interaction").
     """
     text = open(path).read()
-    if re.search(r"^\[ defaults \]\n(?:;.*\n)*\s*\S+\s+\S+\s+\S+\s+1(?:\.0*)?\s", text, re.M) is None:
-        return  # one factor fits the whole file; ParmEd wrote it into [ defaults ]
     parts = [part for part, _ in structure.split()]
     chunks = re.split(r"(?m)^(?=\[ moleculetype \])", text)
     if len(chunks) - 1 != len(parts):
@@ -68,7 +92,12 @@ def fix_pairs(structure, path):
                 a, b = part.atoms[i], part.atoms[j]
                 sigma = (a.sigma + b.sigma) / 20  # Angstrom radii -> nm diameter
                 epsilon = math.sqrt(a.epsilon * b.epsilon) * 4.184 / (d.type.scnb or 1.0)
-                pairs[i + 1, j + 1] = f"{sigma:17.9e}{epsilon:17.9e}"
+                scee = round(d.type.scee or 1.0, 6)
+                if scee == main:
+                    pairs[i + 1, j + 1] = ("1", f"{sigma:17.9e}{epsilon:17.9e}")
+                else:  # its charges are scaled differently from the rest of the file, so they go in as well
+                    pairs[i + 1, j + 1] = ("2", f"{1.0 / scee:14.9f}{a.charge:14.9f}{b.charge:14.9f}"
+                                                f"{sigma:17.9e}{epsilon:17.9e}")
         rows, section = [], ""
         for line in chunk.splitlines():
             if line.lstrip().startswith("["):
@@ -77,7 +106,8 @@ def fix_pairs(structure, path):
             if section == "[ pairs ]" and len(f) == 3 and f[2] == "1" and f[0].isdigit() and f[1].isdigit():
                 key = tuple(sorted((int(f[0]), int(f[1]))))
                 # a pair that no dihedral of the AMBER file carries has no 1-4 interaction there either
-                line = f"{f[0]:>6} {f[1]:>6}     1" + pairs.pop(key, f"{0.3:17.9e}{0.0:17.9e}")
+                kind, values = pairs.pop(key, ("1", f"{0.3:17.9e}{0.0:17.9e}"))
+                line = f"{f[0]:>6} {f[1]:>6}{kind:>6}" + values
             rows.append(line)
         if pairs:
             sys.exit(f"CONVERT ERROR: {len(pairs)} 1-4 pairs of the AMBER file are missing from the topology")
@@ -104,8 +134,14 @@ if "gromacs" in cfg["engines"]:
             t = copy.copy(c.atom3.atom_type)
             t.name = c.atom3.type = name
             c.atom3.atom_type = t
+    counted = scalings(s)
+    main = max(counted.items(), key=lambda kv: kv[1])[0][0] if counted else 1.2
+    restore = unify_scee(s, main) if len({scee for scee, _ in counted}) > 1 else None
     s.save("converted.top", overwrite=True)
-    fix_pairs(s, "converted.top")
+    if restore:
+        restore()
+    if len(counted) > 1:
+        fix_pairs(s, "converted.top", main)
     s.save("system.gro", overwrite=True, precision=6)
 
     # position restraints, scaled in the mdp files with -DPOSRES_FC_BB=... and so on

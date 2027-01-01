@@ -1,0 +1,14 @@
+# A tumour-associated mucin motif from CD43 (PDB 1KYJ): three O-linked GalNAc on Ser and Thr.
+# The sugars of the file are read out of the structure and built with GLYCAM_06j, which needs ff14SB.
+#   mdbuddy atomistic build examples/glycopeptide_aa.yaml
+mdbuddy_atomistic: 1
+name: glycopeptide_aa
+structure:
+  source: rcsb
+  id: 1kyj
+  glycans: keep             # stop (default) | keep | remove
+  termini: capped           # a motif out of a longer protein, so no charged ends
+  remove: [ACE]             # the file has its own cap; MDBuddy builds the caps itself
+forcefield: {protein: ff14SB, water: tip3p}
+solvent: {shape: cubic, padding_nm: 1.2, concentration: 0.15}
+simulation: {temperature: 300, production_ns: 100}

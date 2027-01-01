@@ -19,6 +19,7 @@ structure:
   ph: 7.0
   protonation: {}           # {"A:35": GLH}: ASP ASH, GLU GLH, HIS HID HIE HIP, LYS LYN, CYS CYM
   disulfides: auto          # auto (S-S below 2.5 A) | none | [["A:5", "A:55"]]
+  glycans: stop           # sugars in the file: stop | keep (GLYCAM_06j, needs ff14SB) | remove
   gaps: stop                # missing loops: stop | cap | build | charged
   max_loop: 12              # longest loop that gaps: build will model
   termini: charged          # charged | capped (ACE/NME)
