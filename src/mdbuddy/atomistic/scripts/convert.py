@@ -143,7 +143,7 @@ if "gromacs" in cfg["engines"]:
                 rows = [f"{i + 1}" for i in members]
                 fh.write(f"[ {name} ]\n" + "\n".join(" ".join(rows[i:i + 15]) for i in range(0, len(rows), 15)) + "\n")
 mass = sum(a.mass for a in s.atoms)
-json.dump({"atoms": len(s.atoms), "charge": round(float(sum(a.charge for a in s.atoms)), 3),
+json.dump({"atoms": len(s.atoms), "charge": round(float(sum(a.charge for a in s.atoms)), 6),
            "box_A": [round(float(b), 3) for b in s.box], "correction_maps": len({id(c.type) for c in s.cmaps}),
            "density_g_cm3": round(mass * 1.66053907e-24 / (cell_volume(s.box) * 1e-24), 3)},
           open("convert_result.json", "w"), indent=1)

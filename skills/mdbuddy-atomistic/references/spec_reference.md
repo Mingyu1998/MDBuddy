@@ -63,9 +63,11 @@ simulation:
   output_ps: 100.0
 ```
 
-**Lipids**: the two force fields have different lipid sets; see `forcefields.md`. In both, a name is two tail letters and a head group. Tails: A arachidonoyl, H docosahexaenoyl, L lauroyl, M myristoyl,
-O oleoyl, P palmitoyl, S stearoyl, or D + letter for two equal tails. Heads: PC, PE, PG, PS, PA. Examples: POPC,
-DOPE, SOPS. Cholesterol: CHL1.
+**Lipids**: `mdbuddy atomistic lipids [amber|charmm]` lists what each family can build (46 and 41); `forcefields.md`
+explains why they differ. A name is two tail letters and a head group: tails D + letter for two equal chains
+(DL lauroyl, DM myristoyl, DO oleoyl, DP palmitoyl, DS stearoyl, DA arachidonoyl) or a mixed pair (PO, PL, SD,
+and SA SL SO in CHARMM36), heads PC, PE, PG, PS, PA. Examples: POPC, DOPE, SDPC. Also CHL1 (cholesterol) and the
+cholesterol CHL1. Sphingomyelin is refused, with the reason.
 
 **Salt** is added with the SPLIT rule: the solute charge is balanced half by extra counter-ions and half by missing
 co-ions, so that the concentration far from the solute is the one asked for.

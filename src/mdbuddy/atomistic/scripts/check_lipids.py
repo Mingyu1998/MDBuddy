@@ -58,8 +58,13 @@ def rings(xyz, pairs):
     for ring in found:  # atoms in order around the ring
         path = [min(ring)]
         while len(path) < len(ring):
-            path.append(next(n for n in near[path[-1]] if n in ring and n not in path))
-        ordered.append(xyz[path])
+            step = next((n for n in near[path[-1]] if n in ring and n not in path), None)
+            if step is None:  # fused or bridged: not a simple cycle, so no plane to thread a bond through
+                path = None
+                break
+            path.append(step)
+        if path is not None:
+            ordered.append(xyz[path])
     return ordered
 
 

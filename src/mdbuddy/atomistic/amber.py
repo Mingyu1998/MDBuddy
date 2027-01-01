@@ -19,8 +19,10 @@ from .prepare import NUCLEOTIDES, Complex
 from .spec import DNA_FF, PROTEIN_FF, RNA_FF, SALTS, WATERS
 
 SCRIPTS = Path(__file__).parent / "scripts"
-HEAD_RESIDUES = {"PC", "PE", "PGR", "PH-", "PS"}  # Lipid21 splits a lipid into head and tail residues
-MEMBRANE_RESIDUES = HEAD_RESIDUES | {"CHL", "AR", "DHA", "LAL", "MY", "OL", "PA", "ST"}
+# Lipid21 splits a lipid into a head and one or two tail residues; these are all the units of lipid21.lib,
+# so that none of them is ever dropped from a packed membrane
+HEAD_RESIDUES = {"PC", "PE", "PGR", "PGS", "PH-", "PS", "SPM"}  # SPM: the sphingosine part of a sphingomyelin
+MEMBRANE_RESIDUES = HEAD_RESIDUES | {"CHL", "AR", "DHA", "LAL", "MY", "OL", "PA", "SA", "ST"}
 
 
 class AmberError(RuntimeError):
@@ -247,9 +249,14 @@ def solvate(spec, cx: Complex, bonds: list, table: list[dict], work: Path, ligan
                                          "free_residues": sorted(MEMBRANE_RESIDUES | {"WAT"}), "steps": 400, "rounds": 8},
                    work, ("openmm", "scipy"), lock, entry)
     cation, anion = SALTS[spec.solvent["salt"]]
+    # how many atoms the solute and the lipids must have in the topology: tleap can drop atoms of a residue it
+    # does not know, and says nothing about it
+    expected = sum(l.startswith(("ATOM", "HETATM")) for l in (work / "solute_h.pdb").read_text().splitlines()) \
+        if packed else None
     config = {"prmtop": "solvated.prmtop", "rst7": "solvated.rst7", "coordinates": relaxed, "seed": spec.run_seed,
               "cation": cation, "anion": anion, "concentration": spec.solvent["concentration"],
-              "crystal_waters": len(cx.waters)}
+              "crystal_waters": len(cx.waters),
+              "expected_solute_atoms": None if expected is None else expected + packed["lipid_atoms"]}
     run_script("place_ions.py", config, work, ("parmed", "scipy"), lock, entry)
     ions = json.loads((work / "ions_result.json").read_text())
 

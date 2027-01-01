@@ -73,8 +73,10 @@ def test_template_is_valid():
     ({"forcefield": {"protein": "ff99"}}, "forcefield.protein: 'ff99' is not one of"),
     ({"forcefield": {"protein": "charmm36m", "ligand": "gaff2"}}, "CHARMM36m uses cgenff"),
     ({"forcefield": {"ligand": "cgenff"}}, "AMBER force fields use gaff2 or gaff"),
-    ({"forcefield": {"protein": "charmm36m"}, "system": "membrane", "membrane": {"lipids": {"SOPC": 1}}}, "CHARMM36 has no lipid"),
-    ({"system": "membrane", "membrane": {"lipids": {"PSM": 1}}}, "Lipid21 has no lipid"),
+    ({"forcefield": {"protein": "charmm36m"}, "system": "membrane", "membrane": {"lipids": {"AHPC": 1}}},
+     "CHARMM36 (with its GROMACS port) cannot build 'AHPC'"),
+    ({"forcefield": {"protein": "charmm36m"}, "system": "membrane", "membrane": {"lipids": {"PLPC": 1}}},
+     "It is in Lipid21, not in this port"),
     ({"structure": {"mutations": ["L99A"]}}, "CHAIN:OLD+NUMBER+NEW"),
     ({"structure": {"mutations": ["A:L99L"]}}, "changes nothing"),
     ({"structure": {"mutations": ["A:L99SEP"]}}, "phosphorylated SER"),
@@ -83,7 +85,7 @@ def test_template_is_valid():
     ({"ligands": [{"resname": "BNZ", "charge": 0}]}, "smiles: needed"),
     ({"ligands": [{"resname": "BNZ", "smiles": "c1ccccc1"}]}, "charge: needed"),
     ({"membrane": {"lipids": {"POPC": 1}}}, "only used with `system: membrane`"),
-    ({"system": "membrane", "membrane": {"lipids": {"POPX": 1}}}, "no lipid 'POPX'"),
+    ({"system": "membrane", "membrane": {"lipids": {"POPX": 1}}}, "Close to it: POPA, POPC, POPE, POPG, POPS"),
     ({"system": "membrane", "membrane": {"upper": {"POPC": 1}}}, "or both upper and lower"),
     ({"solvent": {"concentration": 150}}, "mol/L, not mM"),
     ({"simulation": {"engines": ["namd"]}}, "gromacs, amber, openmm"),
@@ -112,9 +114,10 @@ def test_martini_spec_is_recognised():
 def test_lipid_names():
     assert aa_spec.lipid_charge("POPC") == 0 and aa_spec.lipid_charge("DOPS") == -1 and aa_spec.lipid_charge("CHL1") == 0
     assert aa_spec.lipid_charge("PPPC") is None and aa_spec.lipid_charge("POPX") is None
+    assert aa_spec.lipid_charge("SDPC") == 0 and aa_spec.lipid_charge("AHPC") is None  # packable, but tleap cannot build it
     # the two force fields cover different lipids: SOPC only in Lipid21, the sphingomyelins only in CHARMM36
-    assert aa_spec.lipid_charge("SOPC") == 0 and aa_spec.lipid_charge("SOPC", "charmm") is None
-    assert aa_spec.lipid_charge("PSM", "charmm") == 0 and aa_spec.lipid_charge("PSM") is None
+    assert aa_spec.lipid_charge("PLPC") == 0 and aa_spec.lipid_charge("PLPC", "charmm") is None
+    assert aa_spec.lipid_charge("PSM") is None  # both steps can make it, but MDBuddy refuses it (see aa_lipids.json)
     assert aa_spec.lipid_charge("POPS", "charmm") == -1 and aa_spec.lipid_charge("CHL1", "charmm") == 0
 
 

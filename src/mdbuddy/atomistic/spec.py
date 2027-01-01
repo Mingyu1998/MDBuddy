@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,14 +47,7 @@ CHARMM_WATERS = ("tip3p",)
 DNA_FF = {"OL21": "leaprc.DNA.OL21", "OL15": "leaprc.DNA.OL15", "bsc1": "leaprc.DNA.bsc1"}
 RNA_FF = {"OL3": "leaprc.RNA.OL3", "ROC": "leaprc.RNA.ROC", "Shaw": "leaprc.RNA.Shaw"}
 SALTS = {"NaCl": ("Na+", "Cl-"), "KCl": ("K+", "Cl-")}
-# Lipid21 (AMBER): head groups and tails that packmol-memgen combines
-LIPID_HEADS = {"PC": 0, "PE": 0, "PG": -1, "PS": -1, "PA": -1}
-_TAILS = "AHLMOPS"  # arachidonoyl, docosahexaenoyl, lauroyl, myristoyl, oleoyl, palmitoyl, stearoyl
-LIPID_TAILS = {"D" + a for a in _TAILS} | {a + b for a in _TAILS for b in _TAILS if a != b}
-STEROLS = {"CHL1": 0}
-# CHARMM36: the lipids that both the GROMACS port and packmol-memgen's CHARMM output cover
-CHARMM_TAILS = ("DA", "DL", "DM", "DO", "DP", "DS", "PL", "PO", "SD")
-CHARMM_OTHER = {"CHL1": 0, "PSM": 0, "SSM": 0}  # cholesterol and two sphingomyelins
+LIPIDS_FILE = Path(__file__).resolve().parents[1] / "data" / "aa_lipids.json"
 
 DEFAULTS: dict[str, Any] = {
     "mdbuddy_atomistic": SPEC_VERSION,
@@ -257,15 +252,38 @@ def _value(data: dict, key: str):
     return data
 
 
+@functools.lru_cache(maxsize=None)
+def lipids(family: str = "amber") -> dict:
+    """{name: charge} of the lipids this family can build, from data/aa_lipids.json.
+
+    A lipid is in there only if packmol-memgen can pack it and the force field can build it: see
+    tools/build_aa_lipids.py, which writes the file from the installed tools."""
+    try:
+        data = json.loads(LIPIDS_FILE.read_text())
+    except (OSError, ValueError) as exc:  # pragma: no cover - the file ships with the package
+        raise SpecError([f"cannot read the lipid table {LIPIDS_FILE}: {exc}"]) from exc
+    return data[family if family in data else "amber"]
+
+
+def lipid_refused() -> dict:
+    """{name: why} of the lipids that the tools can make but MDBuddy does not offer."""
+    try:
+        return json.loads(LIPIDS_FILE.read_text()).get("refused", {})
+    except (OSError, ValueError):  # pragma: no cover
+        return {}
+
+
+def lipid_source() -> dict:
+    """What the lipid table was made from: the versions of the tools."""
+    try:
+        return json.loads(LIPIDS_FILE.read_text()).get("sources", {})
+    except (OSError, ValueError):  # pragma: no cover
+        return {}
+
+
 def lipid_charge(name: str, family: str = "amber") -> Optional[int]:
-    """Charge of a lipid the force field covers, None for others. POPC = tails PO + head group PC."""
-    if family == "charmm":
-        if name in CHARMM_OTHER:
-            return CHARMM_OTHER[name]
-        return LIPID_HEADS.get(name[2:]) if name[:2] in CHARMM_TAILS else None
-    if name in STEROLS:
-        return 0
-    return LIPID_HEADS.get(name[2:]) if name[:2] in LIPID_TAILS else None
+    """Charge of a lipid the force field covers, None for others."""
+    return lipids(family).get(str(name).upper())
 
 
 def _check_membrane(d: dict, given: dict, problems: list[str]) -> None:
@@ -290,11 +308,7 @@ def _check_membrane(d: dict, given: dict, problems: list[str]) -> None:
             continue
         for name in comp:
             if lipid_charge(str(name), family) is None:
-                lipids = ("CHARMM36" if family == "charmm" else "Lipid21")
-                tails = ", ".join(CHARMM_TAILS) if family == "charmm" else "PO, DO, DP and similar"
-                extra = "CHL1 (cholesterol), PSM and SSM" if family == "charmm" else "CHL1 (cholesterol)"
-                problems.append(f"membrane.{key}: {lipids} has no lipid '{name}' here. Available: a tail pair ({tails}) "
-                                f"with a head group ({', '.join(LIPID_HEADS)}), for example POPC or DOPE, and {extra}")
+                problems.append(f"membrane.{key}: " + _no_such_lipid(str(name), family))
     if m["orientation"] is None:
         m["orientation"] = "opm" if d["structure"]["source"] == "opm" else "hydrophobic"
     if m["orientation"] not in ORIENTATIONS:
@@ -302,6 +316,23 @@ def _check_membrane(d: dict, given: dict, problems: list[str]) -> None:
     if (given.get("solvent") or {}).get("shape") not in (None, "rectangular"):
         problems.append("solvent.shape: a membrane system always has a rectangular box; leave it out")
     d["solvent"]["shape"] = "rectangular"
+
+
+def _no_such_lipid(name: str, family: str) -> str:
+    """Why this lipid cannot be built, and which ones are close to it."""
+    here, other = lipids(family), lipids("charmm" if family == "amber" else "amber")
+    field = "Lipid21 (with packmol-memgen and charmmlipid2amber)" if family == "amber" else "CHARMM36 (with its GROMACS port)"
+    refused = lipid_refused().get(name.upper())
+    if refused:
+        return f"MDBuddy does not offer '{name}': {refused}."
+    text = f"{field} cannot build '{name}'."
+    if name.upper() in other:
+        text += (" The other force field family has it: a composition does not carry over between them."
+                 if family == "amber" else " It is in Lipid21, not in this port.")
+    close = [n for n in here if n[2:] == name[2:].upper()] or [n for n in here if n[:2] == name[:2].upper()]
+    if close:
+        text += f" Close to it: {', '.join(sorted(close)[:8])}."
+    return text + f" {len(here)} lipids are available; `mdbuddy atomistic lipids` lists them."
 
 
 def _check_ligands(d: dict, problems: list[str]) -> None:

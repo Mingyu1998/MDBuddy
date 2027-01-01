@@ -145,8 +145,12 @@ def _build(spec, out: Path, lock: Lock, check: bool, log: Callable[[str], None])
     if spec.solvent["concentration"] and not pairs:
         log("    NOTE the ions that neutralise the solute already exceed the salt you asked for; a larger box gives a "
             "proper salt solution around it")
-    if abs(built["charge"]) > 0.01:
-        raise BuildError(f"the finished system has the charge {built['charge']}")
+    # gmx grompp refuses a system whose charge is further from zero than about 1e-4, so it is caught here,
+    # where the reason can be named, rather than in the check below
+    if abs(built["charge"]) > 1e-4:
+        raise BuildError(f"the finished system has the net charge {built['charge']:+.6f}. Whole charges cancel, so this "
+                         "is the rounding of the force field's own charges: one of the molecules in it does not add up "
+                         "to a whole number. GROMACS refuses such a system")
     lock.finish(entry, [work / f for f in ("system.prmtop", "system.gro") if (work / f).exists()], out)
 
     log("[engines]")

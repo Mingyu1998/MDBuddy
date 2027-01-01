@@ -140,3 +140,48 @@ def test_the_report_says_what_replicas_share(tmp_path, monkeypatch):
     assert metric["differences"]["b"]["difference"] == pytest.approx(0.10) and metric["differences"]["b"]["resolved"]
     text = compare.markdown(r)
     assert "Backbone RMSD to the start" in text and "**resolved**" in text
+
+
+# --- the lipid table ---------------------------------------------------------------------------
+
+def test_only_lipids_that_both_steps_of_the_build_can_make():
+    """packmol-memgen offers about 250 lipids; the force fields can build far fewer, and CHARMM fewest."""
+    from mdbuddy.atomistic import spec as aa_spec
+    amber, charmm = aa_spec.lipids("amber"), aa_spec.lipids("charmm")
+    assert 40 <= len(charmm) < len(amber) and set(charmm) <= set(amber)
+    assert aa_spec.lipid_source()["charmm_port"].startswith("charmm36")
+    for name in ("POPC", "DOPE", "DPPC", "CHL1", "SDPC"):
+        assert amber[name] == charmm[name] and amber[name] in (0, -1)
+    assert amber["POPS"] == -1 and amber["POPG"] == -1 and amber["POPC"] == 0
+    # packmol-memgen can pack it, but charmmlipid2amber cannot turn it into Lipid21 residues
+    assert "AHPC" not in amber and "AHPC" not in charmm
+    # it packs this one only in AMBER naming (memgen.parm), so a CHARMM build cannot have it
+    assert "PLPC" in amber and "PLPC" not in charmm
+    # sphingomyelin passes both steps but does not give a sound membrane, so it is refused with a reason
+    assert "PSM" not in amber and "PSM" not in charmm
+    assert "1.6e-4" in aa_spec.lipid_refused()["PSM"]
+
+
+def test_a_lipid_the_other_family_has_says_so():
+    from mdbuddy.atomistic.spec import _no_such_lipid
+    text = _no_such_lipid("PLPC", "charmm")
+    assert "cannot build 'PLPC'" in text and "It is in Lipid21" in text and "lipids are available" in text
+    assert "DOPC" in _no_such_lipid("XOPC", "amber").split("Close to it:")[1]  # the same head group
+    assert "Close to it: POPA, POPC" in _no_such_lipid("POPX", "amber")  # the same tails
+    assert "GROMACS port" in _no_such_lipid("AHPC", "charmm")
+    assert "MDBuddy does not offer 'PSM'" in _no_such_lipid("PSM", "amber")
+    assert "a composition does not carry over" not in _no_such_lipid("AHPC", "amber")  # neither family has it
+
+
+def test_the_lipids_command(capsys):
+    from mdbuddy import cli
+    assert cli.main(["atomistic", "lipids"]) == 0
+    text = capsys.readouterr().out
+    assert "lipids for Lipid21 (AMBER)" in text and "charge +0: CHL1" in text and "POPS" in text
+    assert cli.main(["atomistic", "lipids", "charmm"]) == 0
+    text = capsys.readouterr().out
+    assert "for CHARMM36, from charmm36-" in text and "Only in the other family (amber): PLPA" in text
+    assert "Not offered: PSM - the packing leaves" in text
+    assert cli.main(["atomistic", "lipids", "charmm", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["family"] == "charmm" and data["lipids"]["POPC"] == 0 and data["sources"]["charmm_port"]
