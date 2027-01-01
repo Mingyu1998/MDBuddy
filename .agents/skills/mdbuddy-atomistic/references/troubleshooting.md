@@ -23,6 +23,19 @@
 | "this copy of the CHARMM36 force field has the same dihedral line twice" | It was edited. Download the original |
 | "no room for N ions" | Larger `solvent.padding_nm` |
 
+## After the run (`mdbuddy atomistic analyse`)
+
+| Warning | What it means |
+|---|---|
+| "the volume still changes" | Not equilibrated. Continue the run, or leave out more of its start with `--discard` when comparing |
+| "the density is ... outside 0.95-1.15" | Before equilibration this is normal for a system tleap solvated (it starts near 0.8). Afterwards, check the pressure coupling |
+| "X moved ... from where it started" | The ligand is leaving its site. Real, or the parameters are poor (see the penalties in `report.json`) |
+| "X touches the solute in only ... of the frames" | The ligand is mostly in the solvent. For a weak binder this may be the answer, not an error |
+| "the backbone RMSD to the start is ..." | The structure is changing. Check the protonation states and whether the force field suits the protein |
+| "the area per lipid still changes" | The membrane is not equilibrated yet |
+| "could not find two leaflets normal to z" | The membrane broke, or the trajectory is not of this build |
+| "reading a trajectory needs mdtraj" | `pip install mdtraj`; `atomistic doctor` lists it |
+
 **A run crashes in the first steps.** Look at the minimisation first: the energy must be negative and the largest force small.
 In AMBER, minimise with the CPU programs (`run.sh` does), since `pmemd.cuda` handles overlaps badly.
 

@@ -264,8 +264,10 @@ def _check_membrane(d: dict, given: dict, problems: list[str]) -> None:
     m = d["membrane"]
     family = PROTEIN_FF.get(d["forcefield"]["protein"], {}).get("family", "amber")
     if d["system"] == "solution":
-        if given.get("membrane"):
-            problems.append("membrane: only used with `system: membrane`")
+        # a resolved spec carries the whole section, so only a value that differs from the default is a mistake
+        set_here = {k: v for k, v in (given.get("membrane") or {}).items() if v != DEFAULTS["membrane"].get(k, ...)}
+        if set_here:
+            problems.append(f"membrane.{', membrane.'.join(set_here)}: only used with `system: membrane`")
         return
     if m["lipids"] is None and m["upper"] is None and m["lower"] is None:
         m["lipids"] = {"POPC": 1}
@@ -289,7 +291,7 @@ def _check_membrane(d: dict, given: dict, problems: list[str]) -> None:
         m["orientation"] = "opm" if d["structure"]["source"] == "opm" else "hydrophobic"
     if m["orientation"] not in ORIENTATIONS:
         problems.append(f"membrane.orientation: {m['orientation']!r} is not one of {', '.join(ORIENTATIONS)}")
-    if d["solvent"]["shape"] != "cubic" and (given.get("solvent") or {}).get("shape"):
+    if (given.get("solvent") or {}).get("shape") not in (None, "rectangular"):
         problems.append("solvent.shape: a membrane system always has a rectangular box; leave it out")
     d["solvent"]["shape"] = "rectangular"
 

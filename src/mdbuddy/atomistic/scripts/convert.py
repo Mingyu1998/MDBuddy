@@ -32,6 +32,14 @@ if cfg["repartition_masses"]:
 s.save("system.prmtop", overwrite=True)
 s.save("system.rst7", overwrite=True)
 
+def cell_volume(box):
+    """Volume of the cell in A^3 from three lengths and three angles (a truncated octahedron holds 77 % of its cube)."""
+    a, b, c = (float(v) for v in box[:3])
+    al, be, ga = (math.radians(float(v)) for v in box[3:])
+    return a * b * c * math.sqrt(max(0.0, 1 - math.cos(al) ** 2 - math.cos(be) ** 2 - math.cos(ga) ** 2
+                                     + 2 * math.cos(al) * math.cos(be) * math.cos(ga)))
+
+
 def fix_pairs(structure, path):
     """Write the parameters of every 1-4 pair into the GROMACS topology.
 
@@ -134,6 +142,8 @@ if "gromacs" in cfg["engines"]:
             if len(members):
                 rows = [f"{i + 1}" for i in members]
                 fh.write(f"[ {name} ]\n" + "\n".join(" ".join(rows[i:i + 15]) for i in range(0, len(rows), 15)) + "\n")
+mass = sum(a.mass for a in s.atoms)
 json.dump({"atoms": len(s.atoms), "charge": round(float(sum(a.charge for a in s.atoms)), 3),
-           "box_A": [round(float(b), 3) for b in s.box], "correction_maps": len({id(c.type) for c in s.cmaps})},
+           "box_A": [round(float(b), 3) for b in s.box], "correction_maps": len({id(c.type) for c in s.cmaps}),
+           "density_g_cm3": round(mass * 1.66053907e-24 / (cell_volume(s.box) * 1e-24), 3)},
           open("convert_result.json", "w"), indent=1)

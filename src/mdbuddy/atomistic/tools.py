@@ -20,7 +20,8 @@ INSTALL = ("conda create -n mdbuddy-aa -c conda-forge ambertools openmm pdbfixer
            "    export MDBUDDY_AMBER=$(conda info --base)/envs/mdbuddy-aa")
 # what each Python package is needed for
 PACKAGES = {"pdbfixer": "building missing atoms, mutations, loops and caps", "parmed": "translating between the engines",
-            "rdkit": "ligand chemistry", "openmm": "the OpenMM input and the energy check"}
+            "rdkit": "ligand chemistry", "openmm": "the OpenMM input and the energy check",
+            "mdtraj": "reading trajectories in `atomistic analyse`"}
 
 
 def amber_prefix() -> Optional[Path]:

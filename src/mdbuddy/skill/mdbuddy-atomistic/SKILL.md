@@ -100,6 +100,20 @@ Read the build output (or `report.json`) and tell the user:
 6. How to run it: the commands are in the `README.md` of the build. All three runners continue after
    an interruption when the same command is given again.
 
+## Step 5: after the run, check that the system is healthy
+
+```bash
+mdbuddy atomistic analyse BUILD          # the last trajectory of any engine; --traj picks one
+```
+
+It reads a GROMACS `.xtc`, an AMBER `.nc` or an OpenMM `.dcd` and reports the box, the density, the backbone
+RMSD and fluctuations, how far each ligand moved and whether it still touches the protein, and for a membrane
+the area per lipid, the thickness and the order of the lipid chains. Every warning goes to the user.
+
+A build starts at about 0.8 g/cm3 when tleap solvated it (it leaves a gap at the faces of the box) and near
+1.0 when GROMACS did. The NPT stages contract it; after equilibration the density should be about 1.0.
+Exit status 3 means there was a warning, 0 none.
+
 `residues.csv` translates between the original residue numbers and those in the topology, which
 count from 1. Use the original numbers when you talk to the user.
 
@@ -108,6 +122,7 @@ count from 1. Use the original numbers when you talk to the user.
 - CHARMM36m: the user downloads its GROMACS files (`references/forcefields.md`), and gets the parameters of each ligand
   from the CGenFF program (`references/ligands.md`). MDBuddy can do neither.
 - MDBuddy runs no quantum chemistry. It says which ligand parameters need it and takes the results.
+- `analyse` is a health check of one run, not an analysis for a paper.
 - No covalently bound ligands, glycans, haem or metal-organic centres. The build stops at them.
 - Membranes: flat bilayers of Lipid21 lipids.
 - No free energy, enhanced sampling or QM/MM input. CHARMM-GUI has those.

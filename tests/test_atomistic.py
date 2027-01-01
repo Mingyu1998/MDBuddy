@@ -93,6 +93,17 @@ def test_mistakes_are_explained(change, text):
     assert text in problems(**change)
 
 
+def test_a_resolved_spec_can_be_read_again(tmp_path):
+    """Every build writes spec.resolved.yaml with all defaults; analysing it reads that file back."""
+    for kw in ({}, {"system": "membrane", "membrane": {"lipids": {"POPC": 3, "CHL1": 1}}}):
+        path = tmp_path / "r.yaml"
+        path.write_text(make(**kw).to_yaml())
+        again = aa_spec.load(path)
+        assert again.data == make(**kw).data
+    assert "membrane.lipids: only used with" in problems(membrane={"lipids": {"POPC": 1}})
+    assert "solvent.shape" in problems(system="membrane", solvent={"shape": "octahedron"})
+
+
 def test_martini_spec_is_recognised():
     with pytest.raises(SpecError, match="mdbuddy build"):
         aa_spec.from_dict({"mdbuddy": 1, "coarse_grain": {}})

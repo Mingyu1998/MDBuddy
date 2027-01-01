@@ -129,6 +129,10 @@ def _build(spec, out: Path, lock: Lock, check: bool, log: Callable[[str], None])
     log(f"    {built['atoms']} atoms, box {' x '.join(f'{b / 10:.2f}' for b in built['box_A'][:3])} nm, solute charge "
         f"{built['ions']['solute_charge']:+d}, {built['ions'][cation]} {cation}, {built['ions'][anion]} {anion}, "
         f"{built['ions']['waters']} water molecules")
+    if built.get("density_g_cm3"):
+        log(f"    start density {built['density_g_cm3']:.3f} g/cm3"
+            + (" (tleap leaves a gap at the faces of the box; the NPT stages contract it to about 1.0)"
+               if built["density_g_cm3"] < 0.93 else ""))
     pairs = min(built["ions"][cation], built["ions"][anion])
     if spec.solvent["concentration"] and not pairs:
         log("    NOTE the ions that neutralise the solute already exceed the salt you asked for; a larger box gives a "

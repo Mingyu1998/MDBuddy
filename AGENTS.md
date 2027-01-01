@@ -27,7 +27,7 @@ For **all-atom** systems (GROMACS, AMBER, OpenMM) follow `skills/mdbuddy-atomist
 - `src/mdbuddy/atomistic/`: the all-atom builder, separate from the Martini pipeline. `spec` (schema, force field and water
   tables), `chemistry` (mutations, protonation, disulfides), `prepare` (cleaning, gaps, caps, repair), `ligands` (GAFF, CGenFF,
   results of quantum chemistry), `amber` (tleap) and `charmm` (pdb2gmx), `engines` (run files), `build` (stages, energy
-  comparison), `tools` (finds AmberTools and a Python with the needed packages). `scripts/` are stand-alone programs: they are
+  comparison), `analyse` (health check of a finished run, any engine's trajectory), `tools` (finds AmberTools and a Python with the needed packages). `scripts/` are stand-alone programs: they are
   copied into each build and run with that Python, and must not import mdbuddy.
 - All-atom rules: never guess chemistry (stop and list the choices), and never loosen `build.TOLERANCE` to make a build pass.
   A difference between engines has a cause; so far it was always a real one. New force fields, waters or box shapes need a

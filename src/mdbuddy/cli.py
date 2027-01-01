@@ -300,8 +300,18 @@ def cmd_atomistic(args) -> int:
             print("\nReady to build." if ready else f"\nNot ready. Install what is missing, for example with\n    {aa_tools.INSTALL}")
         return 0 if ready else 1
     if not args.target:
-        print(f"mdbuddy atomistic {args.action}: give a {'name' if args.action == 'init' else 'spec file'}", file=sys.stderr)
+        what = {"init": "name", "analyse": "build directory"}.get(args.action, "spec file")
+        print(f"mdbuddy atomistic {args.action}: give a {what}", file=sys.stderr)
         return 1
+    if args.action == "analyse":
+        from .atomistic import analyse as aa_analyse
+        try:
+            res = aa_analyse.analyse(Path(args.target), Path(args.traj) if args.traj else None)
+        except (aa_analyse.AnalysisError, spec_mod.SpecError, OSError) as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        print(json.dumps(res, indent=2, default=list) if args.json else aa_analyse.report(res))
+        return 3 if res["warnings"] else 0
     if args.action == "init":
         path = Path(args.output or f"{args.target}.yaml")
         if path.exists() and not args.force:
@@ -480,9 +490,11 @@ def main(argv=None) -> int:
     p.set_defaults(func=cmd_compare)
 
     p = sub.add_parser("atomistic", aliases=["aa"], help="all-atom systems for GROMACS, AMBER and OpenMM")
-    p.add_argument("action", choices=("doctor", "init", "validate", "build"),
-                   help="doctor: what is installed; init NAME: write a spec template; validate SPEC; build SPEC")
-    p.add_argument("target", nargs="?", help="init: name of the system; validate, build: the spec file")
+    p.add_argument("action", choices=("doctor", "init", "validate", "build", "analyse"),
+                   help="doctor: what is installed; init NAME: write a spec template; validate SPEC; build SPEC; "
+                        "analyse BUILD: is the finished run stable?")
+    p.add_argument("target", nargs="?", help="init: name of the system; validate, build: the spec file; analyse: the build")
+    p.add_argument("--traj", help="analyse: trajectory (default: the last one of any engine in the build)")
     p.add_argument("--pdb-id", help="init: PDB entry to put into the template")
     p.add_argument("-o", "--output", help="init: file to write")
     p.add_argument("--force", action="store_true", help="overwrite an existing file or build")

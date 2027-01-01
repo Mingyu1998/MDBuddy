@@ -136,6 +136,9 @@ mdbuddy atomistic build t4l.yaml
 - **The engines are compared.** Each build evaluates the start structure in GROMACS, AMBER and OpenMM and stops if they
   disagree. This matters: a plain ParmEd translation of ff19SB to GROMACS uses one of its backbone correction maps (one per kind of
   amino acid) for all residues, without a warning. MDBuddy keeps them all.
+- **After the run**: `mdbuddy atomistic analyse BUILD` reads the trajectory of any of the three engines and reports the
+  box, density, backbone RMSD and fluctuations, where each ligand is, and for a membrane the area per lipid, the thickness
+  and the chain order, with a warning for every sign of a problem.
 - **Ligands can be refined.** Each one gets a folder with its geometry and the list of parameters that were borrowed from other
   molecules, and charges or torsions from quantum chemistry go back in through the spec
   ([`ligands.md`](skills/mdbuddy-atomistic/references/ligands.md)). MDBuddy does not run the quantum chemistry itself.

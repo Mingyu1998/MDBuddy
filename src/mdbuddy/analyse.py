@@ -84,13 +84,38 @@ def _thickness_near(heads_xy, dz, protein_xy, box_xy=None) -> Optional[float]:
 
 
 def _hull_area(points) -> float:
+    """Area of the convex hull of points in a plane. Without scipy it is computed here, because returning 0 would
+    quietly make every area per lipid too large."""
     if len(points) < 3:
         return 0.0
     try:
         from scipy.spatial import ConvexHull
         return float(ConvexHull(points).volume)  # in 2D the "volume" is the area
-    except Exception:  # noqa: BLE001 - scipy is optional, and points on a line have no hull
+    except ImportError:
+        return _hull_area_here(points)
+    except Exception:  # noqa: BLE001 - points on a line have no hull
         return 0.0
+
+
+def _hull_area_here(points) -> float:
+    """The same area without scipy (Andrew's monotone chain, then the shoelace formula)."""
+    import numpy as np
+    cross = lambda o, a, b: (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    order = sorted({(float(x), float(y)) for x, y in np.asarray(points)[:, :2]})
+    if len(order) < 3:
+        return 0.0
+    halves = []
+    for part in (order, order[::-1]):
+        half: list[tuple] = []
+        for p in part:
+            while len(half) >= 2 and cross(half[-2], half[-1], p) <= 0:
+                half.pop()
+            half.append(p)
+        halves += half[:-1]
+    if len(halves) < 3:
+        return 0.0
+    x, y = np.array(halves).T
+    return float(abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) / 2)
 
 
 def _round(v, n=3):
