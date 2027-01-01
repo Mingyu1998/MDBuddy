@@ -16,7 +16,7 @@ from typing import Optional
 
 from ..tools import ToolError, find_gmx, gmx_version
 
-INSTALL = ("conda create -n mdbuddy-aa -c conda-forge ambertools openmm pdbfixer rdkit propka gromacs\n"
+INSTALL = ("conda create -n mdbuddy-aa -c conda-forge ambertools openmm pdbfixer rdkit propka gromacs mdtraj\n"
            "    export MDBUDDY_AMBER=$(conda info --base)/envs/mdbuddy-aa")
 # what each Python package is needed for
 PACKAGES = {"pdbfixer": "building missing atoms, mutations, loops and caps", "parmed": "translating between the engines",

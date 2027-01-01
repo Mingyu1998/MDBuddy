@@ -112,7 +112,7 @@ jobs:
           environment-name: aa
           condarc: |
             channels: [conda-forge]
-          create-args: python=3.12 ambertools openmm pdbfixer rdkit propka gromacs numpy scipy
+          create-args: python=3.12 ambertools openmm pdbfixer rdkit propka gromacs mdtraj numpy scipy
           cache-environment: true
       - run: pip install -e .
       - name: CHARMM36 for GROMACS (a separate download; the port is not part of GROMACS)
@@ -142,6 +142,36 @@ jobs:
       - name: OpenMM runs it too (not for CHARMM, whose NBFIX corrections make a processor far too slow)
         if: ${{ !contains(matrix.example, 'charmm') }}
         run: python examples/${{ matrix.example }}/openmm/run_openmm.py step1
+      - name: a short run, then the health check on its trajectory
+        if: matrix.example == 't4l_benzene_aa'
+        run: |
+          cd examples/${{ matrix.example }}/openmm
+          python - <<'EOF'
+          import json, sys, openmm as mm
+          from openmm import app, unit
+          sys.path.insert(0, ".")
+          from openmm_system import make_system
+          system, positions, top = make_system(".")
+          sim = app.Simulation(top, system, mm.LangevinMiddleIntegrator(300, 1 / unit.picosecond, 0.002 * unit.picosecond),
+                               mm.Platform.getPlatformByName("CPU"))
+          sim.context.setPositions(positions)
+          sim.context.computeVirtualSites()
+          sim.minimizeEnergy(maxIterations=100)
+          sim.context.setVelocitiesToTemperature(300, 1)
+          sim.reporters.append(app.DCDReporter("check.dcd", 50, enforcePeriodicBox=True))
+          sim.step(300)
+          EOF
+          cd ../../..
+          mdbuddy atomistic analyse examples/${{ matrix.example }} --traj examples/${{ matrix.example }}/openmm/check.dcd --json > analysis.json || test $? -eq 3
+          python - <<'EOF'
+          import json
+          r = json.load(open("analysis.json"))
+          assert r["frames"] >= 5 and r["atoms"] > 1000, r
+          assert 0.7 < r["density_g_cm3"]["mean"] < 1.2, r["density_g_cm3"]
+          assert r["protein"]["backbone_rmsd_nm"] < 0.2, r["protein"]
+          assert r["ligands"]["BNZ"]["moved_nm"] < 0.3, r["ligands"]
+          print("analysis:", json.dumps(r["ligands"]), r["protein"])
+          EOF
       - uses: actions/upload-artifact@v6
         if: failure()
         with:
