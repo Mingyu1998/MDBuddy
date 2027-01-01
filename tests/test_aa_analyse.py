@@ -229,7 +229,14 @@ def test_what_a_library_prints_while_reading_stays_out_of_the_json(capfd):
     print("before")
     with analyse.quiet():
         os.write(1, b"dcdplugin) detected standard 32-bit DCD file\n")
+        try:    # the same through C's own buffered stdout, which is how mdtraj writes it
+            import ctypes
+
+            ctypes.CDLL(None).printf(b"dcdplugin) CHARMM format DCD file\n")
+        except Exception:   # pragma: no cover - no libc to call
+            pass
     print("after")
     out, err = capfd.readouterr()
     assert "dcdplugin" in err and "dcdplugin" not in out
+    assert "CHARMM format" in err and "CHARMM format" not in out
     assert "before" in out and "after" in out

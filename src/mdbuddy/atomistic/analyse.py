@@ -85,6 +85,20 @@ def _volume(lengths, angles) -> float:
                                            + 2 * np.cos(al) * np.cos(be) * np.cos(ga))))
 
 
+def _flush_c_output() -> None:
+    """Flush what C code has written but not yet handed to the operating system.
+
+    A C library writes through its own buffered stdout, and when that is a file (as `--json > file` makes it)
+    the text can sit in the buffer until the program ends - long after the lines below have put file
+    descriptor 1 back."""
+    try:
+        import ctypes
+
+        ctypes.CDLL(None).fflush(None)
+    except Exception:  # pragma: no cover - no libc to call, so nothing is buffered there either
+        pass
+
+
 @contextlib.contextmanager
 def quiet():
     """Send what a C library prints to stderr, so that --json writes nothing but JSON.
@@ -93,6 +107,7 @@ def quiet():
     descriptor 1, which a redirected `--json` would then not be able to read back."""
     try:
         sys.stdout.flush()
+        _flush_c_output()
         saved = os.dup(1)
         os.dup2(2, 1)
     except (AttributeError, OSError):  # pragma: no cover - a stdout that cannot be duplicated
@@ -103,6 +118,7 @@ def quiet():
     finally:
         try:
             sys.stdout.flush()
+            _flush_c_output()
         finally:
             os.dup2(saved, 1)
             os.close(saved)
