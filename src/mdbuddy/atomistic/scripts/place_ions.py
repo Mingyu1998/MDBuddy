@@ -23,6 +23,12 @@ if cfg.get("coordinates"):  # the relaxed positions, in the same frame as this t
 xyz = s.coordinates.copy()
 water = [r for r in s.residues if r.name == "WAT"]
 rest = np.array([a.idx for r in s.residues if r.name != "WAT" for a in r.atoms])
+expected = cfg.get("expected_solute_atoms")
+if expected is not None and len(rest) != expected:
+    sys.exit(f"IONS ERROR: the topology has {len(rest)} atoms for the solute and the lipids, but {expected} were given to "
+             f"tleap ({expected - len(rest):+d}). tleap drops the atoms of a residue it does not know without saying so, "
+             "so the system would be wrong. Look in solvate.log for the residue it complained about, and check that every "
+             "lipid in the spec is one that `mdbuddy atomistic lipids` lists")
 
 
 def ideal_water():

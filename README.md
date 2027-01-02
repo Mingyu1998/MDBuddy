@@ -127,7 +127,9 @@ mdbuddy atomistic build t4l.yaml
 |---|---|
 | Protein | ff19SB, ff14SB, ff15ipq, fb15, CHARMM36m (its GROMACS files are a separate download) |
 | Water | TIP3P, OPC, OPC3, SPC/E, SPC/Eb, TIP4P-Ew, TIP3P-FB, TIP4P-FB |
-| Ligands, lipids, nucleic acids | GAFF2 with AM1-BCC or CGenFF (from its stream file), Lipid21 or CHARMM36 lipids, OL21/OL15/bsc1, OL3/ROC/Shaw |
+| Glycans | N- and O-linked sugars of the structure, with GLYCAM_06j: the tree and its GLYCAM names are read from the file |
+| Covalent ligands | a ligand bonded to a cysteine, built with its residue as one unit: charges fitted on a capped model cut out of the structure |
+| Ligands, lipids, nucleic acids | GAFF2 with AM1-BCC or CGenFF (from its stream file), 46 Lipid21 or 41 CHARMM36 lipids or CHARMM36 lipids, OL21/OL15/bsc1, OL3/ROC/Shaw |
 | Structure | point mutations, phosphorylated residues, protonation at a pH (PROPKA), disulfides, caps, short loops |
 | Box | cubic, rectangular, truncated octahedron; 2 or 4 fs steps |
 
@@ -136,6 +138,12 @@ mdbuddy atomistic build t4l.yaml
 - **The engines are compared.** Each build evaluates the start structure in GROMACS, AMBER and OpenMM and stops if they
   disagree. This matters: a plain ParmEd translation of ff19SB to GROMACS uses one of its backbone correction maps (one per kind of
   amino acid) for all residues, without a warning. MDBuddy keeps them all.
+- **Comparison studies** work for all-atom systems too: `mdbuddy compare build study.yaml` builds every variant and
+  replica, and the report compares density, RMSD, fluctuations, ligand position and membrane properties with 95 %
+  confidence intervals.
+- **After the run**: `mdbuddy atomistic analyse BUILD` reads the trajectory of any of the three engines and reports the
+  box, density, backbone RMSD and fluctuations, where each ligand is, and for a membrane the area per lipid, the thickness
+  and the chain order, with a warning for every sign of a problem.
 - **Ligands can be refined.** Each one gets a folder with its geometry and the list of parameters that were borrowed from other
   molecules, and charges or torsions from quantum chemistry go back in through the spec
   ([`ligands.md`](skills/mdbuddy-atomistic/references/ligands.md)). MDBuddy does not run the quantum chemistry itself.

@@ -36,6 +36,47 @@ and the newer ports exist for more than one (`..._cgenff-4.6.ff`, `..._cgenff-5.
 **Lone pairs.** From version 4, CGenFF puts a massless charge next to aromatic Cl, Br and I. GROMACS and OpenMM have it; the
 translation to AMBER cannot carry it, so the build asks you to leave `amber` out of `simulation.engines`.
 
+## Covalent ligands
+
+A covalent inhibitor is not a ligand in a pocket any more: after the reaction it is part of the protein. MDBuddy
+builds it and its residue as **one residue of the chain**.
+
+```yaml
+ligands:
+  - resname: LIG
+    smiles: "[*]CC(=O)Nc1ccccc1"   # the bound form, with [*] where it joins the side chain
+    charge: 0                      # of the ligand part, as drawn
+    covalent: "A:CYS25"            # or A:25; MDBuddy checks the residue and the bond in the structure
+forcefield: {protein: ff14SB}      # a covalent ligand needs ff14SB
+```
+
+Two things only the user knows:
+
+- **The bound form.** The warhead has reacted: a nitrile has become a thioimidate, a chloroacetamide has lost its
+  chlorine, an epoxide has opened. The structure does not say which; a PDB file often still holds the free
+  ligand's component, sometimes with the leaving group still in its formula. Draw the molecule as it is
+  *after* the reaction, and put `[*]` where the protein's atom sits. Show the user what you wrote and why.
+- **The residue.** `covalent:` names it. MDBuddy finds the bond in the structure and stops if it is not there,
+  if more than one atom is bonded, or if the ligand is bonded to a second residue as well.
+
+What the build does with it:
+
+| Step | |
+|---|---|
+| Capped model | ACE - the residue with its ligand - NME, cut out of the structure with the geometry it has there |
+| Charges | AM1-BCC on that whole model, so the atoms at the junction are fitted in place |
+| Backbone | keeps the charges of the protein force field, so the peptide bonds either side are as everywhere else; what is left over is spread over the side chain and the ligand, and the build says how much that was |
+| Atom types | the protein part keeps the force field's own (capitals), the ligand part gets GAFF's (small letters); they cannot collide |
+| New parameters | only what spans the junction, from parmchk2, with its penalty scores |
+| In the files | one residue, named after the ligand, in the chain; `residues.csv` shows it |
+
+Limits, to say plainly: **cysteine only** (the residue whose parameters were checked here), one bond, one copy
+(keep the chain you want with `structure.chains`), and an AMBER force field. CHARMM36m would need a patch, which
+`pdb2gmx` does not apply.
+
+If the charges matter for what is being measured, `ligands: qm: charges` replaces the AM1-BCC set with a fitted
+one; the build writes `qm/request.json` for the whole modified residue.
+
 ## Penalties: tell the user about them
 
 Parameters that the force field lacks are borrowed from similar molecules, with a score for how similar.

@@ -164,6 +164,11 @@ def t_selfassembly_check(build_dir: str, gro: str = ""):
     return res
 
 
+def t_atomistic_analyse(build_dir: str, trajectory: str = ""):
+    from .atomistic import analyse
+    return analyse.analyse(Path(build_dir), Path(trajectory) if trajectory else None)
+
+
 def t_analyse(build_dir: str, trajectory: str = ""):
     from . import analyse
     return analyse.analyse(Path(build_dir), Path(trajectory) if trajectory else None)
@@ -284,6 +289,14 @@ TOOLS: dict[str, tuple[Callable, str, dict, bool]] = {
                         "engines. Takes 1 to 15 minutes. Report every unusual protonation state to the user.",
                         _schema({"spec_path": {"type": "string"},
                                  "force": {"type": "boolean", "description": "replace an existing build"}}, ["spec_path"]), False),
+    "atomistic_analyse": (t_atomistic_analyse, "After an all-atom simulation: is the system stable? Reads a trajectory of "
+                          "any engine (GROMACS .xtc, AMBER .nc, OpenMM .dcd) and reports the box, density, backbone RMSD and "
+                          "fluctuations, where each ligand is, and for a membrane the area per lipid, thickness and chain order, "
+                          "with a warning for every sign of a problem.",
+                          _schema({"build_dir": {"type": "string"},
+                                   "trajectory": {"type": "string",
+                                                  "description": "default: the last trajectory of any engine"}},
+                                  ["build_dir"]), True),
     "analyse": (t_analyse, "After a simulation: is the system stable? Box, area per lipid, bilayer thickness, "
                 "protein tilt/depth/RMSD, and warnings. Relay every warning to the user.",
                 _schema({"build_dir": {"type": "string"},

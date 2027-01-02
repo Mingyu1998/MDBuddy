@@ -53,7 +53,7 @@ a minute or more, so allow a generous tool timeout if your client has one (Codex
 
 Tools: `doctor`, `write_spec`, `validate_spec`, `build`, `lipids_show`, `lipids_convert`,
 `lipids_search`, `orient_guess`, `orient_view`, `selfassembly_check`, `analyse`, `compare`, and for all-atom systems
-`atomistic_doctor`, `atomistic_write_spec`, `atomistic_build`. An agent that only has MCP still
+`atomistic_doctor`, `atomistic_write_spec`, `atomistic_build`, `atomistic_analyse`. An agent that only has MCP still
 benefits from the skill text. Point it at `skills/mdbuddy/SKILL.md` or `skills/mdbuddy-atomistic/SKILL.md`, or paste it into its instructions.
 
 ## 3. CLI + AGENTS.md

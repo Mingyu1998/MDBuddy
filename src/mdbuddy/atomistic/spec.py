@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +21,7 @@ SOURCES = ("rcsb", "opm", "file")
 ENGINES = ("gromacs", "amber", "openmm")
 SHAPES = ("cubic", "rectangular", "octahedron")
 GAPS = ("stop", "cap", "build", "charged")
+GLYCANS = ("stop", "keep", "remove")
 TERMINI = ("charged", "capped")
 ORIENTATIONS = ("opm", "as_is", "hydrophobic")
 
@@ -45,20 +48,14 @@ CHARMM_WATERS = ("tip3p",)
 DNA_FF = {"OL21": "leaprc.DNA.OL21", "OL15": "leaprc.DNA.OL15", "bsc1": "leaprc.DNA.bsc1"}
 RNA_FF = {"OL3": "leaprc.RNA.OL3", "ROC": "leaprc.RNA.ROC", "Shaw": "leaprc.RNA.Shaw"}
 SALTS = {"NaCl": ("Na+", "Cl-"), "KCl": ("K+", "Cl-")}
-# Lipid21 (AMBER): head groups and tails that packmol-memgen combines
-LIPID_HEADS = {"PC": 0, "PE": 0, "PG": -1, "PS": -1, "PA": -1}
-_TAILS = "AHLMOPS"  # arachidonoyl, docosahexaenoyl, lauroyl, myristoyl, oleoyl, palmitoyl, stearoyl
-LIPID_TAILS = {"D" + a for a in _TAILS} | {a + b for a in _TAILS for b in _TAILS if a != b}
-STEROLS = {"CHL1": 0}
-# CHARMM36: the lipids that both the GROMACS port and packmol-memgen's CHARMM output cover
-CHARMM_TAILS = ("DA", "DL", "DM", "DO", "DP", "DS", "PL", "PO", "SD")
-CHARMM_OTHER = {"CHL1": 0, "PSM": 0, "SSM": 0}  # cholesterol and two sphingomyelins
+LIPIDS_FILE = Path(__file__).resolve().parents[1] / "data" / "aa_lipids.json"
 
 DEFAULTS: dict[str, Any] = {
     "mdbuddy_atomistic": SPEC_VERSION,
     "name": "system",
     "output_dir": None,
     "seed": 2026,
+    "replica": 0,  # added to the seed: another placement of the ions and other starting velocities, same structure
     "system": "solution",
     "structure": {
         "source": "rcsb",
@@ -70,6 +67,7 @@ DEFAULTS: dict[str, Any] = {
         "protonation": {},
         "disulfides": "auto",
         "gaps": "stop",
+        "glycans": "stop",
         "max_loop": 12,
         "termini": "charged",
         "convert_residues": {},
@@ -126,12 +124,13 @@ NUMBERS = {  # key: (lowest, highest, hint)
 }
 CHOICES = {
     "system": SYSTEMS, "structure.source": SOURCES, "structure.gaps": GAPS, "structure.termini": TERMINI,
+    "structure.glycans": GLYCANS,
     "forcefield.protein": tuple(PROTEIN_FF), "forcefield.ligand": ("gaff2", "gaff", "cgenff"),
     "forcefield.dna": tuple(DNA_FF), "forcefield.rna": tuple(RNA_FF),
     "solvent.shape": SHAPES, "solvent.salt": tuple(SALTS), "simulation.timestep_fs": (1, 2, 4),
     "membrane.topology": ("positive_inside", "as_found", "flip"),
 }
-LIGAND_KEYS = ("resname", "smiles", "charge", "cgenff", "qm")
+LIGAND_KEYS = ("resname", "smiles", "charge", "cgenff", "qm", "covalent")
 QM_KEYS = ("charges", "parameters")  # results of quantum-chemical work, which replace the automatic values
 _NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 
@@ -148,6 +147,13 @@ class AtomisticSpec:
     @property
     def seed(self) -> int:
         return int(self.data["seed"])
+
+    @property
+    def run_seed(self) -> int:
+        """Seed of everything that should differ between replicas: the ion positions and the starting velocities.
+
+        The structure, the parameters and the placement of water and lipids are the same in every replica."""
+        return self.seed + int(self.data["replica"])
 
     @property
     def protein(self) -> dict:  # the name that fetch.fetch_structure uses
@@ -249,23 +255,48 @@ def _value(data: dict, key: str):
     return data
 
 
+@functools.lru_cache(maxsize=None)
+def lipids(family: str = "amber") -> dict:
+    """{name: charge} of the lipids this family can build, from data/aa_lipids.json.
+
+    A lipid is in there only if packmol-memgen can pack it and the force field can build it: see
+    tools/build_aa_lipids.py, which writes the file from the installed tools."""
+    try:
+        data = json.loads(LIPIDS_FILE.read_text())
+    except (OSError, ValueError) as exc:  # pragma: no cover - the file ships with the package
+        raise SpecError([f"cannot read the lipid table {LIPIDS_FILE}: {exc}"]) from exc
+    return data[family if family in data else "amber"]
+
+
+def lipid_refused() -> dict:
+    """{name: why} of the lipids that the tools can make but MDBuddy does not offer."""
+    try:
+        return json.loads(LIPIDS_FILE.read_text()).get("refused", {})
+    except (OSError, ValueError):  # pragma: no cover
+        return {}
+
+
+def lipid_source() -> dict:
+    """What the lipid table was made from: the versions of the tools."""
+    try:
+        return json.loads(LIPIDS_FILE.read_text()).get("sources", {})
+    except (OSError, ValueError):  # pragma: no cover
+        return {}
+
+
 def lipid_charge(name: str, family: str = "amber") -> Optional[int]:
-    """Charge of a lipid the force field covers, None for others. POPC = tails PO + head group PC."""
-    if family == "charmm":
-        if name in CHARMM_OTHER:
-            return CHARMM_OTHER[name]
-        return LIPID_HEADS.get(name[2:]) if name[:2] in CHARMM_TAILS else None
-    if name in STEROLS:
-        return 0
-    return LIPID_HEADS.get(name[2:]) if name[:2] in LIPID_TAILS else None
+    """Charge of a lipid the force field covers, None for others."""
+    return lipids(family).get(str(name).upper())
 
 
 def _check_membrane(d: dict, given: dict, problems: list[str]) -> None:
     m = d["membrane"]
     family = PROTEIN_FF.get(d["forcefield"]["protein"], {}).get("family", "amber")
     if d["system"] == "solution":
-        if given.get("membrane"):
-            problems.append("membrane: only used with `system: membrane`")
+        # a resolved spec carries the whole section, so only a value that differs from the default is a mistake
+        set_here = {k: v for k, v in (given.get("membrane") or {}).items() if v != DEFAULTS["membrane"].get(k, ...)}
+        if set_here:
+            problems.append(f"membrane.{', membrane.'.join(set_here)}: only used with `system: membrane`")
         return
     if m["lipids"] is None and m["upper"] is None and m["lower"] is None:
         m["lipids"] = {"POPC": 1}
@@ -280,18 +311,31 @@ def _check_membrane(d: dict, given: dict, problems: list[str]) -> None:
             continue
         for name in comp:
             if lipid_charge(str(name), family) is None:
-                lipids = ("CHARMM36" if family == "charmm" else "Lipid21")
-                tails = ", ".join(CHARMM_TAILS) if family == "charmm" else "PO, DO, DP and similar"
-                extra = "CHL1 (cholesterol), PSM and SSM" if family == "charmm" else "CHL1 (cholesterol)"
-                problems.append(f"membrane.{key}: {lipids} has no lipid '{name}' here. Available: a tail pair ({tails}) "
-                                f"with a head group ({', '.join(LIPID_HEADS)}), for example POPC or DOPE, and {extra}")
+                problems.append(f"membrane.{key}: " + _no_such_lipid(str(name), family))
     if m["orientation"] is None:
         m["orientation"] = "opm" if d["structure"]["source"] == "opm" else "hydrophobic"
     if m["orientation"] not in ORIENTATIONS:
         problems.append(f"membrane.orientation: {m['orientation']!r} is not one of {', '.join(ORIENTATIONS)}")
-    if d["solvent"]["shape"] != "cubic" and (given.get("solvent") or {}).get("shape"):
+    if (given.get("solvent") or {}).get("shape") not in (None, "rectangular"):
         problems.append("solvent.shape: a membrane system always has a rectangular box; leave it out")
     d["solvent"]["shape"] = "rectangular"
+
+
+def _no_such_lipid(name: str, family: str) -> str:
+    """Why this lipid cannot be built, and which ones are close to it."""
+    here, other = lipids(family), lipids("charmm" if family == "amber" else "amber")
+    field = "Lipid21 (with packmol-memgen and charmmlipid2amber)" if family == "amber" else "CHARMM36 (with its GROMACS port)"
+    refused = lipid_refused().get(name.upper())
+    if refused:
+        return f"MDBuddy does not offer '{name}': {refused}."
+    text = f"{field} cannot build '{name}'."
+    if name.upper() in other:
+        text += (" The other force field family has it: a composition does not carry over between them."
+                 if family == "amber" else " It is in Lipid21, not in this port.")
+    close = [n for n in here if n[2:] == name[2:].upper()] or [n for n in here if n[:2] == name[:2].upper()]
+    if close:
+        text += f" Close to it: {', '.join(sorted(close)[:8])}."
+    return text + f" {len(here)} lipids are available; `mdbuddy atomistic lipids` lists them."
 
 
 def _check_ligands(d: dict, problems: list[str]) -> None:
@@ -328,6 +372,17 @@ def _check_ligands(d: dict, problems: list[str]) -> None:
             elif not charmm:
                 problems.append(f"{at}.cgenff: CGenFF belongs with charmm36m. AMBER force fields use GAFF, which MDBuddy assigns "
                                 "itself; leave it out")
+        if lig.get("covalent") is not None:
+            if not isinstance(lig["covalent"], str) or ":" not in lig["covalent"]:
+                problems.append(f"{at}.covalent: {lig['covalent']!r} should name the residue the ligand is bonded to, "
+                                "as CHAIN:NUMBER (for example A:25) or CHAIN:NAMENUMBER (A:CYS25)")
+            elif charmm:
+                problems.append(f"{at}.covalent: a covalent ligand is built as a modified residue with GAFF "
+                                "parameters, which needs an AMBER protein force field (ff14SB). For charmm36m the "
+                                "residue needs a patch, which pdb2gmx does not apply")
+            elif "[*]" not in str(lig.get("smiles", "")):
+                problems.append(f"{at}.smiles: a covalent ligand is drawn as it is after the reaction, with a single "
+                                "`[*]` where it is bonded to the protein's side chain")
         qm = lig.get("qm")
         if qm is not None and not (isinstance(qm, dict) and qm and all(isinstance(v, str) for v in qm.values())):
             problems.append(f"{at}.qm: {qm!r} should name result files: {{charges: FILE, parameters: FILE}}, or one of the two")
@@ -392,9 +447,10 @@ def from_dict(user: dict, source_path: Optional[Path] = None) -> AtomisticSpec:
         problems.append(f"unsupported spec version {d['mdbuddy_atomistic']} (expected {SPEC_VERSION})")
     if not isinstance(d["name"], str) or not _NAME_RE.match(d["name"]):
         problems.append(f"name: {d['name']!r} should be a plain name (letters, digits, _ . -)")
-    if not isinstance(d["seed"], int) or isinstance(d["seed"], bool) or not 0 <= d["seed"] < 2**31 - 1:
-        problems.append(f"seed: {d['seed']!r} should be a whole number from 0 to {2**31 - 2}")
-        d["seed"] = DEFAULTS["seed"]
+    for key, high in (("seed", 2**31 - 2), ("replica", 100000)):
+        if not isinstance(d[key], int) or isinstance(d[key], bool) or not 0 <= d[key] <= high:
+            problems.append(f"{key}: {d[key]!r} should be a whole number from 0 to {high}")
+            d[key] = DEFAULTS[key]
 
     ff = d["forcefield"]
     if ff["protein"] is None:  # the pairs their developers recommend; Lipid21 was made with TIP3P
@@ -457,9 +513,11 @@ structure:
   ph: 7.0                 # decides protonation states (PROPKA); every unusual one is reported
   # protonation: {{"A:35": GLH}}   # overrides
   gaps: stop              # missing loops: stop | cap | build | charged
+  glycans: stop           # sugars in the file: stop | keep (build them) | remove
 
 # ligands:                # SMILES in the protonation state to simulate, and its charge
 #   - {{resname: BNZ, smiles: "c1ccccc1", charge: 0}}   # charmm36m also needs cgenff: BNZ.str
+#   - {{resname: LIG, smiles: "[*]CC(=O)N...", charge: 0, covalent: "A:25"}}   # bonded to a cysteine
 
 forcefield:
   protein: ff19SB         # ff19SB | ff14SB | ff15ipq | fb15 | charmm36m

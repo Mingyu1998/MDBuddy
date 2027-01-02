@@ -3,8 +3,17 @@
 usage: python charmm_convert.py charmm_convert.json      (written by MDBuddy)
 """
 import json
+import math
 import sys
 import warnings
+
+
+def cell_volume(box):
+    """Volume of the cell in A^3 from three lengths and three angles (a truncated octahedron holds 77 % of its cube)."""
+    a, b, c = (float(v) for v in box[:3])
+    al, be, ga = (math.radians(float(v)) for v in box[3:])
+    return a * b * c * math.sqrt(max(0.0, 1 - math.cos(al) ** 2 - math.cos(be) ** 2 - math.cos(ga) ** 2
+                                     + 2 * math.cos(al) * math.cos(be) * math.cos(ga)))
 
 
 def explicit_impropers(text):
@@ -75,8 +84,10 @@ def main(cfg):
             rows = [str(i + 1) for i in members]
             if rows:
                 fh.write(f"[ {name} ]\n" + "\n".join(" ".join(rows[i:i + 15]) for i in range(0, len(rows), 15)) + "\n")
-    json.dump({"atoms": len(s.atoms), "charge": round(float(sum(a.charge for a in s.atoms)), 3),
-               "box_A": [round(float(b), 3) for b in s.box], "correction_maps": len(s.cmap_types)},
+    mass = sum(a.mass for a in s.atoms)
+    json.dump({"atoms": len(s.atoms), "charge": round(float(sum(a.charge for a in s.atoms)), 6),
+               "box_A": [round(float(b), 3) for b in s.box], "correction_maps": len(s.cmap_types),
+               "density_g_cm3": round(mass * 1.66053907e-24 / (cell_volume(s.box) * 1e-24), 3)},
               open("convert_result.json", "w"), indent=1)
 
 

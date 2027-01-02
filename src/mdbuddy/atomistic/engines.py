@@ -98,7 +98,7 @@ def gromacs_mdp(spec, st: Stage, family: str) -> str:
             rows += [("pcoupl", "C-rescale"), ("pcoupltype", "semiisotropic" if spec.is_membrane else "isotropic"),
                      ("tau-p", "5.0"), ("compressibility", both("4.5e-5")), ("ref-p", both(p)), ("refcoord-scaling", "com")]
         first = st.kind == "nvt" and st.name.startswith("step2.1_")
-        rows += [("gen-vel", "yes"), ("gen-temp", f"{sim['temperature']:g}"), ("gen-seed", spec.seed)] if first else [
+        rows += [("gen-vel", "yes"), ("gen-temp", f"{sim['temperature']:g}"), ("gen-seed", spec.run_seed)] if first else [
             ("gen-vel", "no"), ("continuation", "yes")]
         if spec.is_membrane:
             rows += [("nstcomm", 100), ("comm-mode", "linear"), ("comm-grps", "SOLU_MEMB SOLV")]
@@ -215,7 +215,7 @@ def amber_input(spec, st: Stage, family: str, steps: int, first_velocities: bool
                 # wrapping moves molecules by a box length in the restart file, away from their restraint positions
                 ("iwrap", 0 if st.restrained else 1),
                 ("ntt", 3), ("gamma_ln", 1.0), ("temp0", f"{sim['temperature']:g}"),
-                ("ig", spec.seed if first_velocities else -1)] + rows
+                ("ig", spec.run_seed if first_velocities else -1)] + rows
         if first_velocities:
             rows.append(("tempi", f"{sim['temperature']:g}"))
         if st.kind == "nvt":
@@ -281,7 +281,7 @@ def write_openmm(spec, folder: Path, family: str, build: Path) -> None:
     script("openmm_system.py", folder)
     script("run_openmm.py", folder)
     settings = {"name": spec.name, "family": family, **nonbonded(family), "temperature_K": spec.sim["temperature"],
-                "pressure_bar": spec.sim["pressure"], "membrane": spec.is_membrane, "seed": spec.seed,
+                "pressure_bar": spec.sim["pressure"], "membrane": spec.is_membrane, "seed": spec.run_seed,
                 "timestep_fs": spec.sim["timestep_fs"], "output_ps": spec.sim["output_ps"],
                 "stages": [{"name": s.name, "kind": s.kind, "steps": s.steps, "dt_ps": s.dt, "backbone": s.backbone,
                             "sidechain": s.sidechain, "lipid": s.lipid} for s in stages(spec)]}

@@ -34,16 +34,35 @@ MDBuddy writes these for every engine. OpenMM has no force switch of its own; `o
 
 ## Lipids
 
-Both families build bilayers, each with its own lipids, so a composition does not carry over between them.
+Both families build bilayers, each with its own set, so a composition does not carry over between them.
+
+```bash
+mdbuddy atomistic lipids            # the 48 lipids of Lipid21, by charge
+mdbuddy atomistic lipids charmm     # the 75 of CHARMM36, and which are only there
+```
+
+A name is in the list only if **both** steps of the build can do it: packmol-memgen has to pack it, and the force
+field has to build it afterwards (AMBER through `charmmlipid2amber.csv`, CHARMM36 through the .rtp files of the
+port). packmol-memgen offers about 250 lipids, but most of them fail at the second step, so they are refused
+when the spec is validated rather than hours later.
 
 | | AMBER (Lipid21) | CHARMM36 |
 |---|---|---|
-| Tail pairs | DA DH DL DM DO DP DS and the mixed pairs (PO, SO, PL, ...) | DA DL DM DO DP DS PL PO SD |
-| Head groups | PA PC PE PG PS | PA PC PE PG PS |
-| Others | CHL1 (cholesterol) | CHL1, PSM and SSM (sphingomyelins) |
+| Tail pairs | DA DL DM DO DP DS PL PO SD | the same without PL (packmol-memgen has no CHARMM form of it) |
+| Head groups | PA PC PE PG PS | the same |
+| Others | CHL1 (cholesterol) | CHL1 |
+| | 46 lipids | 41 lipids |
 
-`mdbuddy atomistic validate` names what a force field does not have. POPC, POPE, POPG, DOPC and cholesterol
-work in both.
+**Glycans** use GLYCAM_06j, with an AMBER protein force field (ff14SB). `glycans.md` says which sugars, which
+sites, and why ff19SB and CHARMM36m are refused.
+
+Sphingomyelin (PSM, SSM) is refused although both steps can make it: the packing leaves a third of the lipids
+overlapping, and the Lipid21 residues of a sphingomyelin cancel only to 1.6e-4, which GROMACS refuses. The reason
+is in the table and in `mdbuddy atomistic lipids`.
+
+The table is `src/mdbuddy/data/aa_lipids.json`, written by `tools/build_aa_lipids.py` from the installed tools;
+the CHARMM column is what the July 2022 port has. A newer port may have more: if `validate` refuses a lipid your
+port does have, run that script again.
 
 A CHARMM36 system runs more slowly in OpenMM on a processor than an AMBER one of the same size, because
 the force field's NBFIX corrections turn the whole Lennard-Jones term into a tabulated custom force. On a

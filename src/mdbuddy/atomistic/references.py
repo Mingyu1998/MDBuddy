@@ -30,6 +30,9 @@ REFS = {
                "J. Chem. Phys. 120, 9665-9678. doi:10.1063/1.1683075",
     "fb_water": "Wang et al. (2014) Building force fields: an automatic, systematic, and reproducible approach. "
                 "J. Phys. Chem. Lett. 5, 1885-1891. doi:10.1021/jz500737m",
+    "lipid21_sphingomyelin": "Sphingomyelin in Lipid21 follows the CHARMM36 parameters: Venable et al. (2014) CHARMM "
+                             "all-atom additive force field for sphingomyelin. Biophys. J. 107, 134-145. "
+                             "doi:10.1016/j.bpj.2014.05.034",
     "lipid21": "Dickson et al. (2022) Lipid21: complex lipid membrane simulations with AMBER. J. Chem. Theory Comput. 18, "
                "1726-1736. doi:10.1021/acs.jctc.1c01217",
     "c36_lipids": "Klauda et al. (2010) Update of the CHARMM all-atom additive force field for lipids: validation on six lipid "
@@ -72,6 +75,8 @@ REFS = {
               "J. Comput. Aided Mol. Des. 31, 147-161. doi:10.1007/s10822-016-9977-1 (ParmEd)",
     "split": "Machado & Pantano (2020) Split the charge difference in two! A rule of thumb for adding proper amounts of ions in "
              "MD simulations. J. Chem. Theory Comput. 16, 1367-1372. doi:10.1021/acs.jctc.9b00953",
+    "glycam06": "Kirschner et al. (2008) GLYCAM06: a generalizable biomolecular force field. Carbohydrates. "
+                "J. Comput. Chem. 29, 622-655. doi:10.1002/jcc.20820 (the 06j parameter set is the current one)",
     "hmr": "Hopkins et al. (2015) Long-time-step molecular dynamics through hydrogen mass repartitioning. J. Chem. Theory "
            "Comput. 11, 1864-1874. doi:10.1021/ct5010406",
 }
@@ -91,9 +96,11 @@ def for_spec(spec, cx) -> list[str]:
         keys.append("c36_lipids" if charmm else "lipid21")
         if charmm and "CHL1" in lipids:
             keys.append("c36_cholesterol")
-        if charmm and lipids & {"PSM", "SSM"}:
-            keys.append("c36_sphingomyelin")
+        if lipids & {"PSM", "SSM", "ASM", "LSM", "OSM"}:
+            keys.append("c36_sphingomyelin" if charmm else "lipid21_sphingomyelin")
         keys += ["packmol_memgen", "packmol"] + (["opm"] if spec.structure["source"] == "opm" else [])
+    if cx.glycans:
+        keys.append("glycam06")
     if spec.ligands and charmm:
         keys += ["cgenff", "cgenff_typing", "cgenff_charges"]
     elif spec.ligands:

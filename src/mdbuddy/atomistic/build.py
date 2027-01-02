@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import csv
 import json
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Callable
+from typing import Callable, Optional
 
 from .. import fetch
 from ..pipeline import BuildError, grompp_messages, place_protein
 from ..provenance import CommandError, Lock
 from ..tools import ToolError
 from ..workspace import LOCK, WorkspaceError, clear_previous_build
-from . import amber, charmm, chemistry, engines, prepare, tools
+from . import amber, charmm, chemistry, covalent, engines, prepare, tools
 from . import ligands as ligand_stage
 from .charmm import CharmmError
 from .references import for_spec
@@ -24,7 +25,9 @@ TOLERANCE = {"bonds and angles": (3.0, 3e-4), "dihedrals": (3.0, 3e-4), "correct
              "nonbonded": (20.0, 6e-4)}
 
 
-def build(spec, force: bool = False, check: bool = True, log: Callable[[str], None] = print) -> dict:
+def build(spec, force: bool = False, check: bool = True, log: Callable[[str], None] = print,
+          reuse: Optional[Path] = None) -> dict:
+    """``reuse``: an earlier build of the same system whose ligand parameters this one may take (a replica)."""
     out = spec.output_dir()
     ligand_files = ligand_stage.files(spec)
     missing = [str(p) for p in ligand_files if not p.is_file()]
@@ -39,13 +42,19 @@ def build(spec, force: bool = False, check: bool = True, log: Callable[[str], No
             raise BuildError(f"{out} contains files that the build needs as input; choose another output_dir")
         clear_previous_build(out)
     out.mkdir(parents=True, exist_ok=True)
+    if reuse and Path(reuse).resolve() != out:
+        for name in ("04_ligands",):
+            source = Path(reuse) / name
+            if source.is_dir() and not (out / name).exists():
+                shutil.copytree(source, out / name)
     lock = Lock(out / LOCK)
     lock.data.update(kind="atomistic", spec=spec.data)
     lock.save()
     (out / "spec.resolved.yaml").write_text(spec.to_yaml())
     try:
         return _build(spec, out, lock, check, log)
-    except (amber.AmberError, CharmmError, ligand_stage.LigandError, prepare.PrepareError, chemistry.ChemistryError, CommandError, ToolError,
+    except (amber.AmberError, CharmmError, covalent.CovalentError, ligand_stage.LigandError, prepare.PrepareError,
+            chemistry.ChemistryError, CommandError, ToolError,
             fetch.FetchError, WorkspaceError) as exc:
         raise BuildError(str(exc)) from exc
 
@@ -86,12 +95,6 @@ def _build(spec, out: Path, lock: Lock, check: bool, log: Callable[[str], None])
     _say_protonation(states, bonds, spec.structure["ph"], log)
     lock.finish(entry, [], out)
 
-    _, table = amber.numbered(cx, ions_first=spec.family == "charmm")
-    with open(out / "residues.csv", "w", newline="") as fh:
-        w = csv.DictWriter(fh, ["new", "chain", "resid", "icode", "resname"])
-        w.writeheader()
-        w.writerows(table)
-
     ligands = out / "04_ligands"
     if spec.ligands:
         log("[ligands]")
@@ -104,6 +107,17 @@ def _build(spec, out: Path, lock: Lock, check: bool, log: Callable[[str], None])
             for n in l["notes"]:
                 log(f"    NOTE {l['resname']}: {n}")
         lock.finish(entry, [], out)
+
+    # a covalent ligand becomes part of its residue, so it is not a molecule of its own from here on
+    cx, covalent_links = covalent.merge(spec, cx)
+    for link in covalent_links:
+        log(f"    {link.resname} is bonded to {link.residue_name}{link.residue[1]}: they are built as one residue")
+
+    _, table = amber.numbered(cx, ions_first=spec.family == "charmm")
+    with open(out / "residues.csv", "w", newline="") as fh:
+        w = csv.DictWriter(fh, ["new", "chain", "resid", "icode", "resname"])
+        w.writeheader()
+        w.writerows(table)
 
     log("[topology]")
     entry = lock.stage("topology")
@@ -129,12 +143,27 @@ def _build(spec, out: Path, lock: Lock, check: bool, log: Callable[[str], None])
     log(f"    {built['atoms']} atoms, box {' x '.join(f'{b / 10:.2f}' for b in built['box_A'][:3])} nm, solute charge "
         f"{built['ions']['solute_charge']:+d}, {built['ions'][cation]} {cation}, {built['ions'][anion]} {anion}, "
         f"{built['ions']['waters']} water molecules")
+    if built.get("density_g_cm3"):
+        log(f"    start density {built['density_g_cm3']:.3f} g/cm3"
+            + (" (tleap leaves a gap at the faces of the box; the NPT stages contract it to about 1.0)"
+               if built["density_g_cm3"] < 0.93 else ""))
     pairs = min(built["ions"][cation], built["ions"][anion])
     if spec.solvent["concentration"] and not pairs:
         log("    NOTE the ions that neutralise the solute already exceed the salt you asked for; a larger box gives a "
             "proper salt solution around it")
-    if abs(built["charge"]) > 0.01:
-        raise BuildError(f"the finished system has the charge {built['charge']}")
+    # gmx grompp refuses a system whose charge is further from zero than about 1e-4, so it is caught here,
+    # where the reason can be named, rather than in the check below
+    if built.get("clashes"):
+        raise BuildError("these atoms are on top of each other, which no minimisation can undo:\n  - "
+                         + "\n  - ".join(f"{c['atoms'][0]} and {c['atoms'][1]}: {c['distance_A']} A"
+                                          for c in built["clashes"])
+                         + "\nUsually two positions of the same thing in the structure (a partly occupied ligand "
+                           "and a water, or two side-chain conformations). Leave one out with `structure.remove`, "
+                           "or with `structure.keep_waters: false` if a water is involved")
+    if abs(built["charge"]) > 1e-4:
+        raise BuildError(f"the finished system has the net charge {built['charge']:+.6f}. Whole charges cancel, so this "
+                         "is the rounding of the force field's own charges: one of the molecules in it does not add up "
+                         "to a whole number. GROMACS refuses such a system")
     lock.finish(entry, [work / f for f in ("system.prmtop", "system.gro") if (work / f).exists()], out)
 
     log("[engines]")
@@ -171,6 +200,12 @@ def _say_structure(r: dict, log) -> None:
         log("    removed: " + ", ".join(f"{k} ({n} atoms)" for k, n in r["removed"].items()))
     if r["ligands"]:
         log(f"    ligands: {', '.join(r['ligands'])}")
+    if r.get("glycans"):
+        g = r["glycans"]
+        log(f"    glycans: {g['sugars']} sugars with GLYCAM_06j"
+            + (f" on {', '.join(g['sites'])}" if g["sites"] else "") + (f", {len(g['free'])} free" if g["free"] else ""))
+        for site, chain in g["glycans"].items():
+            log(f"      {site}: {' '.join(chain)}")
     if r["ions"]:
         log(f"    ions: {', '.join(r['ions'])}")
         if any(i.split(":")[1][:2] in ("ZN", "MG", "CA") for i in r["ions"]):
@@ -178,6 +213,12 @@ def _say_structure(r: dict, log) -> None:
     w = r["crystal_waters"]
     if w["kept"]:
         log(f"    kept {w['kept']} crystal waters next to the solute")
+    if w.get("overlapping_dropped"):
+        log(f"    dropped {w['overlapping_dropped']} crystal waters that overlap the solute or each other (a second "
+            "position of an atom in the structure, not a water)")
+    if r.get("covalent"):
+        for c in r["covalent"]:
+            log(f"    {c['ligand']} is covalently bound to {c['residue']} ({c['bond']})")
 
 
 def _say_protonation(states: list[dict], bonds: list, ph: float, log) -> None:

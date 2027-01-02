@@ -16,11 +16,12 @@ from typing import Optional
 
 from ..tools import ToolError, find_gmx, gmx_version
 
-INSTALL = ("conda create -n mdbuddy-aa -c conda-forge ambertools openmm pdbfixer rdkit propka gromacs\n"
+INSTALL = ("conda create -n mdbuddy-aa -c conda-forge ambertools openmm pdbfixer rdkit propka gromacs mdtraj\n"
            "    export MDBUDDY_AMBER=$(conda info --base)/envs/mdbuddy-aa")
 # what each Python package is needed for
 PACKAGES = {"pdbfixer": "building missing atoms, mutations, loops and caps", "parmed": "translating between the engines",
-            "rdkit": "ligand chemistry", "openmm": "the OpenMM input and the energy check"}
+            "rdkit": "ligand chemistry", "openmm": "the OpenMM input and the energy check",
+            "mdtraj": "reading trajectories in `atomistic analyse`"}
 
 
 def amber_prefix() -> Optional[Path]:
@@ -30,6 +31,17 @@ def amber_prefix() -> Optional[Path]:
         if c and (Path(c) / "bin" / "tleap").is_file():
             return Path(c)
     return None
+
+
+def amber_file(relative: str) -> Path:
+    """A file that comes with AmberTools, such as a residue library."""
+    prefix = amber_prefix()
+    if not prefix:
+        raise ToolError("AmberTools was not found; set MDBUDDY_AMBER to its environment")
+    path = prefix / relative
+    if not path.is_file():
+        raise ToolError(f"this AmberTools has no {relative} (looked in {prefix})")
+    return path
 
 
 def environment() -> dict:

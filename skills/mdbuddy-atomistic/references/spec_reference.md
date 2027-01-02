@@ -7,6 +7,7 @@ mdbuddy_atomistic: 1        # required: marks an all-atom spec
 name: system                # also the output folder
 output_dir: null            # another folder, relative to the spec
 seed: 2026                  # same seed, same system: ion positions, rebuilt atoms, velocities
+replica: 0                  # added to the seed: another replica of the same system (set by `mdbuddy compare`)
 system: solution            # solution | membrane
 
 structure:
@@ -18,6 +19,7 @@ structure:
   ph: 7.0
   protonation: {}           # {"A:35": GLH}: ASP ASH, GLU GLH, HIS HID HIE HIP, LYS LYN, CYS CYM
   disulfides: auto          # auto (S-S below 2.5 A) | none | [["A:5", "A:55"]]
+  glycans: stop           # sugars in the file: stop | keep (GLYCAM_06j, needs ff14SB) | remove
   gaps: stop                # missing loops: stop | cap | build | charged
   max_loop: 12              # longest loop that gaps: build will model
   termini: charged          # charged | capped (ACE/NME)
@@ -28,6 +30,8 @@ structure:
 ligands: []                 # - {resname: BNZ, smiles: "c1ccccc1", charge: 0}, see ligands.md. Optional keys of each:
                             #   cgenff: BNZ.str                     CGenFF stream file (charmm36m only)
                             #   qm: {charges: FILE, parameters: FILE}   results of quantum chemistry, one or both
+                            #   covalent: "A:CYS25"                 bonded to that residue; the SMILES is then the
+                            #                                       bound form, with [*] where it joins (ff14SB)
 
 membrane:                   # only with system: membrane
   lipids: {POPC: 1}         # both leaflets; or upper: and lower: separately
@@ -62,9 +66,11 @@ simulation:
   output_ps: 100.0
 ```
 
-**Lipids**: the two force fields have different lipid sets; see `forcefields.md`. In both, a name is two tail letters and a head group. Tails: A arachidonoyl, H docosahexaenoyl, L lauroyl, M myristoyl,
-O oleoyl, P palmitoyl, S stearoyl, or D + letter for two equal tails. Heads: PC, PE, PG, PS, PA. Examples: POPC,
-DOPE, SOPS. Cholesterol: CHL1.
+**Lipids**: `mdbuddy atomistic lipids [amber|charmm]` lists what each family can build (46 and 41); `forcefields.md`
+explains why they differ. A name is two tail letters and a head group: tails D + letter for two equal chains
+(DL lauroyl, DM myristoyl, DO oleoyl, DP palmitoyl, DS stearoyl, DA arachidonoyl) or a mixed pair (PO, PL, SD,
+and SA SL SO in CHARMM36), heads PC, PE, PG, PS, PA. Examples: POPC, DOPE, SDPC. Also CHL1 (cholesterol) and the
+cholesterol CHL1. Sphingomyelin is refused, with the reason.
 
 **Salt** is added with the SPLIT rule: the solute charge is balanced half by extra counter-ions and half by missing
 co-ions, so that the concentration far from the solute is the one asked for.

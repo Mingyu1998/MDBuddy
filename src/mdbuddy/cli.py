@@ -299,9 +299,39 @@ def cmd_atomistic(args) -> int:
                       f"{r['for']}{': ' + r['detail'] if r['detail'] else ''}")
             print("\nReady to build." if ready else f"\nNot ready. Install what is missing, for example with\n    {aa_tools.INSTALL}")
         return 0 if ready else 1
-    if not args.target:
-        print(f"mdbuddy atomistic {args.action}: give a {'name' if args.action == 'init' else 'spec file'}", file=sys.stderr)
+    if not args.target and args.action != "lipids":
+        what = {"init": "name", "analyse": "build directory"}.get(args.action, "spec file")
+        print(f"mdbuddy atomistic {args.action}: give a {what}", file=sys.stderr)
         return 1
+    if args.action == "lipids":
+        family = "charmm" if (args.target or "").lower() in ("charmm", "charmm36", "charmm36m") else "amber"
+        table, source = aa_spec.lipids(family), aa_spec.lipid_source()
+        if args.json:
+            print(json.dumps({"family": family, "lipids": table, "sources": source,
+                              "refused": aa_spec.lipid_refused()}, indent=2))
+        else:
+            field = "CHARMM36" if family == "charmm" else "Lipid21 (AMBER)"
+            print(f"{len(table)} lipids for {field}" + (f", from {source.get('charmm_port')}" if family == "charmm"
+                                                        and source.get("charmm_port") else "") + ":")
+            for charge in sorted({v for v in table.values()}, reverse=True):
+                names = sorted(n for n, q in table.items() if q == charge)
+                print(f"  charge {charge:+d}: " + ", ".join(names))
+            other = "charmm" if family == "amber" else "amber"
+            only = sorted(set(aa_spec.lipids(other)) - set(table))
+            if only:
+                print(f"\nOnly in the other family ({other}): " + ", ".join(only))
+            for refused, why in sorted(aa_spec.lipid_refused().items()):
+                print(f"\nNot offered: {refused} - {why}")
+        return 0
+    if args.action == "analyse":
+        from .atomistic import analyse as aa_analyse
+        try:
+            res = aa_analyse.analyse(Path(args.target), Path(args.traj) if args.traj else None)
+        except (aa_analyse.AnalysisError, spec_mod.SpecError, OSError) as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        print(json.dumps(res, indent=2, default=list) if args.json else aa_analyse.report(res))
+        return 3 if res["warnings"] else 0
     if args.action == "init":
         path = Path(args.output or f"{args.target}.yaml")
         if path.exists() and not args.force:
@@ -466,7 +496,8 @@ def main(argv=None) -> int:
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_analyse)
 
-    p = sub.add_parser("compare", help="one protein in several conditions with replicas: build, follow, compare")
+    p = sub.add_parser("compare", help="one system in several conditions with replicas (Martini or all-atom): "
+                       "build, follow, compare")
     p.add_argument("action", choices=("check", "build", "status", "report"),
                    help="check: read the study file; build: build every system; status: how far the runs are; "
                         "report: compare the finished runs")
@@ -480,9 +511,12 @@ def main(argv=None) -> int:
     p.set_defaults(func=cmd_compare)
 
     p = sub.add_parser("atomistic", aliases=["aa"], help="all-atom systems for GROMACS, AMBER and OpenMM")
-    p.add_argument("action", choices=("doctor", "init", "validate", "build"),
-                   help="doctor: what is installed; init NAME: write a spec template; validate SPEC; build SPEC")
-    p.add_argument("target", nargs="?", help="init: name of the system; validate, build: the spec file")
+    p.add_argument("action", choices=("doctor", "init", "validate", "build", "analyse", "lipids"),
+                   help="doctor: what is installed; init NAME: write a spec template; validate SPEC; build SPEC; "
+                        "analyse BUILD: is the finished run stable?; lipids [amber|charmm]: what a membrane can be made of")
+    p.add_argument("target", nargs="?", help="init: name of the system; validate, build: the spec file; analyse: the "
+                                              "build; lipids: amber (default) or charmm")
+    p.add_argument("--traj", help="analyse: trajectory (default: the last one of any engine in the build)")
     p.add_argument("--pdb-id", help="init: PDB entry to put into the template")
     p.add_argument("-o", "--output", help="init: file to write")
     p.add_argument("--force", action="store_true", help="overwrite an existing file or build")

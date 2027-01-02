@@ -16,7 +16,7 @@ from .. import prepare as cg_prepare
 from ..provenance import CommandError
 from ..prepare import HEAVY_ATOMS, PARENT, convert, _pick_altlocs
 from ..structure import DUMMY_RESNAMES, WATER_RESNAMES, Atom, read_pdb
-from . import chemistry
+from . import chemistry, covalent, glycans
 from .chemistry import PHOSPHO, Key, key, label, residues
 
 NUCLEOTIDES = {"DA", "DC", "DG", "DT", "A", "C", "G", "U"}
@@ -26,6 +26,8 @@ ADDITIVES = {"GOL", "EDO", "PEG", "PGE", "PG4", "1PE", "P6G", "PE4", "PE8", "15P
              "DMS", "MPD", "MRD", "IPA", "EOH", "MOH", "BME", "DTT", "TRS", "MES", "EPE", "BTB", "IOD", "BR", "NO3", "SCN",
              "AZI", "IMD", "UNX", "NH4", "TLA", "MLI", "DIO", "BU3", "CXS", "NHE", "XE", "KR", "CS", "RB"}
 WATER_SHELL = 4.0   # Angstrom: crystal waters further from the solute are replaced by the new solvent
+WATER_CLASH = 2.2   # and one this close to the solute is an alternative position of it, not a water
+WATER_APART = 1.8   # as is one this close to another crystal water
 PEPTIDE = 2.0       # Angstrom: longer C-N distances are breaks in the chain
 PHOSPHODIESTER = 2.5
 CLASH = 2.0
@@ -43,9 +45,11 @@ class Complex:
     ligands: list[list[Atom]] = field(default_factory=list)
     ions: list[Atom] = field(default_factory=list)
     waters: list[Atom] = field(default_factory=list)
+    glycans: list[list[Atom]] = field(default_factory=list)   # one list per sugar, bonded to the polymer
 
     def atoms(self) -> list[Atom]:
-        return [a for s in self.segments for a in s] + [a for l in self.ligands for a in l] + self.ions + self.waters
+        return ([a for s in self.segments for a in s] + [a for g in self.glycans for a in g]
+                + [a for l in self.ligands for a in l] + self.ions + self.waters)
 
     @property
     def polymer(self) -> list[Atom]:
@@ -55,7 +59,8 @@ class Complex:
         it = iter(xyz)
         move = lambda atoms: [replace(a, x=float(p[0]), y=float(p[1]), z=float(p[2])) for a, p in zip(atoms, it)]
         # zip() takes from ``atoms`` first, so no coordinate is lost between the groups
-        return Complex([move(s) for s in self.segments], [move(l) for l in self.ligands], move(self.ions), move(self.waters))
+        return Complex([move(s) for s in self.segments], [move(l) for l in self.ligands], move(self.ions),
+                       move(self.waters), [move(g) for g in self.glycans])
 
 
 def _distance2(a: Atom, b: Atom) -> float:
@@ -117,8 +122,10 @@ def clean(spec, in_pdb: Path) -> tuple[Complex, dict, list[str]]:
     phospho = PHOSPHO if spec.family == "amber" else {}
     dropped: dict[str, int] = {}
     unknown: dict[tuple, list[Atom]] = {}
+    sugars: list[Atom] = []
     converted: dict[str, set] = {}
     polymer, ligand_atoms, ions, waters = [], [], [], []
+    keep_glycans = s["glycans"] == "keep"
     for a in _pick_altlocs([a for a in atoms if chains is None or a.chain in chains]):
         name = a.resname.upper()
         a = replace(a, chain=a.chain or "A")
@@ -138,6 +145,11 @@ def clean(spec, in_pdb: Path) -> tuple[Complex, dict, list[str]]:
             new = convert(a, conversions[name])
             if new:
                 polymer.append(new)
+        elif glycans.is_sugar(name) and s["glycans"] != "stop":
+            if keep_glycans:
+                sugars.append(replace(a, record="ATOM", resname=name))
+            else:
+                dropped[name] = dropped.get(name, 0) + 1
         elif name in HEAVY_ATOMS or name in NUCLEOTIDES or name in phospho:
             polymer.append(replace(a, record="ATOM"))
         elif name in IONS:
@@ -150,6 +162,10 @@ def clean(spec, in_pdb: Path) -> tuple[Complex, dict, list[str]]:
         lines = []
         for (name, chain, resid), group in unknown.items():
             hint = f"; a modified {PARENT[name]}: structure.convert_residues: {{{name}: {PARENT[name]}}}" if name in PARENT else ""
+            if glycans.is_sugar(name):
+                how = "remove leaves it out; glycans need an AMBER force field" if spec.family != "amber" else \
+                    "structure.glycans: keep builds it, remove leaves it out"
+                hint = f"; a sugar ({glycans.sugars()[name]['name']}): {how}"
             lines.append(f"{name} {chain}:{resid} ({len(group)} heavy atoms){hint}")
         raise PrepareError("the structure has groups that the spec does not mention:\n  - " + "\n  - ".join(lines)
                            + "\nList each under `ligands` (with its SMILES) to simulate it, or under `structure.remove` "
@@ -159,23 +175,57 @@ def clean(spec, in_pdb: Path) -> tuple[Complex, dict, list[str]]:
         raise PrepareError(f"ligands: {', '.join(missing)} not found in the selected chains")
     if not polymer:
         raise PrepareError("no protein or nucleic acid left after cleaning; check structure.chains")
+    glycan_residues = list(residues(sugars).values())
+    if glycan_residues and spec.family != "amber":
+        raise PrepareError("structure.glycans: keep: MDBuddy builds glycans with GLYCAM_06j, which is an AMBER force "
+                           "field. pdb2gmx cannot make a glycosidic bond, because the CHARMM36 carbohydrates need "
+                           "patches it does not apply. Use an AMBER protein force field (ff14SB), or "
+                           "`structure.glycans: remove`")
     ligands = list(residues(ligand_atoms).values())
     near = _Near(polymer, COVALENT)
+    declared = covalent.declared(spec)
     for l in ligands:
-        if any(near(a) for a in l):
-            raise PrepareError(f"ligand {label(key(l[0]), l[0].resname)} is covalently bound to the protein, which MDBuddy cannot "
-                               "build yet. CHARMM-GUI's PDB Manipulator can")
+        if any(near(a) for a in l) and l[0].resname.upper() not in declared:
+            raise PrepareError(f"ligand {label(key(l[0]), l[0].resname)} is covalently bound to the protein. To build it, say "
+                               "which residue it is bonded to and draw the bound form:\n"
+                               f"  ligands: [{{resname: {l[0].resname.upper()}, smiles: \"[*]...\", charge: 0, "
+                               "covalent: \"A:25\"}}]\n"
+                               "The `[*]` marks the bond to the side chain. `structure.remove` leaves it out instead")
+    covalent_links = covalent.links(spec, ligands, polymer)
+    if covalent_links:
+        report_covalent = [{"ligand": l.resname, "residue": label(l.residue, l.residue_name),
+                            "bond": f"{l.ligand_atom} - {l.residue_atom}"} for l in covalent_links]
+    else:
+        report_covalent = []
     solute = polymer + ligand_atoms + ions
+    overlapping = 0
     if s["keep_waters"]:
         near = _Near(solute, WATER_SHELL)
-        kept = [w for w in waters if near(w)]
+        clash = _Near(solute, WATER_CLASH)
+        # a crystal water on top of the solute is a second position of an atom of it, not a water: a structure
+        # models a partly occupied ligand and a water in the same place, and keeping both ruins the first step
+        kept = []
+        for w in waters:
+            if not near(w) or clash(w):
+                overlapping += bool(near(w) and clash(w))
+                continue
+            if any(_distance2(w, other) < WATER_APART ** 2 for other in kept):
+                overlapping += 1
+                continue
+            kept.append(w)
     else:
         kept = []
     report = {"chains": sorted({a.chain for a in polymer}), "converted": {k: len(v) for k, v in converted.items()},
               "removed": dropped, "ligands": [label(key(l[0]), l[0].resname) for l in ligands],
               "ions": [label(key(a), a.resname) for a in ions],
-              "crystal_waters": {"kept": len(kept), "replaced_by_new_solvent": len(waters) - len(kept)}}
-    return Complex([polymer], ligands, ions, kept), report, header
+              "crystal_waters": {"kept": len(kept), "replaced_by_new_solvent": len(waters) - len(kept) - overlapping,
+                                 "overlapping_dropped": overlapping},
+              "covalent": report_covalent}
+    if glycan_residues:
+        glycans.check_force_field(spec.ff["protein"])
+        units = glycans.tree(glycan_residues, polymer)
+        report["glycans"] = glycans.report(units, polymer)
+    return Complex([polymer], ligands, ions, kept, glycan_residues), report, header
 
 
 def _linked(a: list[Atom], b: list[Atom]) -> bool:
@@ -300,7 +350,7 @@ def repair(spec, cx: Complex, header: list[str], work: Path, python: Callable[[]
               "rebuilt_residues": [f"{r['chain']}:{r['resname']}{r['resid']}" for r in incomplete],
               "segments": [f"{n[0][0][0]}:{n[0][0][1]}-{n[-1][0][1]}" for n in names]}
     if not incomplete and not insert:
-        return Complex(flat, cx.ligands, cx.ions, cx.waters), report
+        return Complex(flat, cx.ligands, cx.ions, cx.waters, cx.glycans), report
 
     work.mkdir(parents=True, exist_ok=True)
     letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
@@ -315,7 +365,8 @@ def repair(spec, cx: Complex, header: list[str], work: Path, python: Callable[[]
         lines.append("TER")
     (work / "repair_input.pdb").write_text("\n".join(lines + ["END"]) + "\n")
     cfg = {"seed": spec.seed, "input": "repair_input.pdb", "output": "repaired.pdb", "insert": insert,
-           "obstacles": [[a.x, a.y, a.z] for l in cx.ligands for a in l] + [[a.x, a.y, a.z] for a in cx.ions]}
+           "obstacles": [[a.x, a.y, a.z] for l in cx.ligands for a in l] + [[a.x, a.y, a.z] for a in cx.ions]
+           + [[a.x, a.y, a.z] for g in cx.glycans for a in g]}
     (work / "repair.json").write_text(json.dumps(cfg, indent=1) + "\n")
     (work / "repair.py").write_text((Path(__file__).parent / "scripts" / "repair.py").read_text())
     from .amber import run_error
@@ -337,7 +388,7 @@ def repair(spec, cx: Complex, header: list[str], work: Path, python: Callable[[]
     for (_, group), (c, (k, resname)) in zip(order, flat_names):
         new = [replace(a, record="ATOM", chain=k[0], resid=k[1], icode=k[2], resname=resname) for a in group]
         segments[c] += new + extra.get((c, k), [])
-    result = Complex(segments, cx.ligands, cx.ions, cx.waters)
+    result = Complex(segments, cx.ligands, cx.ions, cx.waters, cx.glycans)
     before = {(key(a), a.name) for a in cx.polymer}
     near = _Near([a for l in cx.ligands for a in l], CLASH)
     clashes = sorted({label(key(a), a.resname) for a in result.polymer if (key(a), a.name) not in before and near(a)})
@@ -357,6 +408,6 @@ def write_complex(path: Path, cx: Complex, hetero: bool = True) -> None:
     for s in cx.segments:
         lines += [a.to_pdb_line(len(lines) + 1 + i) for i, a in enumerate(s)] + ["TER"]
     if hetero:
-        for a in [a for l in cx.ligands for a in l] + cx.ions + cx.waters:
+        for a in [a for g in cx.glycans for a in g] + [a for l in cx.ligands for a in l] + cx.ions + cx.waters:
             lines.append(replace(a, record="HETATM").to_pdb_line(len(lines) + 1))
     path.write_text("\n".join(lines + ["END"]) + "\n")

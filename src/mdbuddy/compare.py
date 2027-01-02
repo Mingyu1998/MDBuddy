@@ -23,6 +23,7 @@ DISCARD = 0.25  # part of each trajectory that is left out as equilibration
 MIN_FRAMES = 10
 
 METRICS = {  # key: (label, unit, digits)
+    "density_g_cm3": ("Density", "g/cm3", 3),
     "thickness_near_nm": ("Bilayer thickness near the protein (1.5 nm)", "nm", 2),
     "thickness_nm": ("Bilayer thickness, all lipids", "nm", 2),
     "area_per_lipid_nm2": ("Area per lipid", "nm2", 3),
@@ -31,7 +32,10 @@ METRICS = {  # key: (label, unit, digits)
     "rmsf_nm": ("Backbone fluctuation (mean RMSF)", "nm", 3),
     "lipids_in_contact": ("Lipids touching the protein", "", 1),
     "belt_radius_nm": ("Belt radius", "nm", 2),
+    "order_parameter": ("Order of the lipid chains (mean |SCD| of their CH2 groups)", "", 3),
 }
+# the all-atom numbers that are not a series over the frames
+AA_SINGLE = {"density_g_cm3": lambda r: r["density_g_cm3"]["mean"], "rmsf_nm": lambda r: r["protein"]["rmsf_nm"]["mean"]}
 # two-sided 95 % quantiles of Student's t for 1 to 30 degrees of freedom
 T95 = (12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131,
        2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042)
@@ -159,8 +163,41 @@ def environment(build: Path, traj: Path, discard: float) -> dict:
                          "lipid_contact": (occupancy / n).tolist()}}
 
 
+def measure_atomistic(build: Path, discard: float = DISCARD) -> dict:
+    """The same numbers for an all-atom run: from the production trajectory of the engine that wrote one."""
+    from .atomistic import analyse as aa_analyse
+    found = [p for p in aa_analyse.trajectories(build) if "production" in p.name]
+    if not found:
+        raise CompareError("no production trajectory yet")
+    r = aa_analyse.analyse(build, found[-1], series=True)
+    if r["frames"] < MIN_FRAMES:
+        raise CompareError(f"only {r['frames']} production frames, at least {MIN_FRAMES} are needed")
+    series, skip = r.pop("series", {}), int(r["frames"] * discard)
+    metrics = {}
+    for key, values in series.items():
+        if key in METRICS and isinstance(values, list):
+            kept = [float(v) for v in values[skip:] if v is not None]
+            if kept:
+                metrics[key] = sum(kept) / len(kept)
+    for name, values in series.get("ligand_rmsd_nm", {}).items():
+        metrics[f"ligand_moved_{name}"] = sum(values[skip:]) / len(values[skip:])
+    for name, values in series.get("ligand_contact_nm", {}).items():
+        metrics[f"ligand_contact_{name}"] = sum(values[skip:]) / len(values[skip:])
+    for key, read in AA_SINGLE.items():
+        try:
+            metrics[key] = float(read(r))
+        except (KeyError, TypeError):
+            pass
+    length = (r["time_ns"][1] - r["time_ns"][0]) if "time_ns" in r else 0.0
+    return {"time_ns": length, "frames": r["frames"], "warnings": r["warnings"], "metrics": metrics, "residues": None,
+            "engine": r["engine"]}
+
+
 def measure(build: Path, discard: float = DISCARD) -> dict:
     """All numbers of one run."""
+    lock = build / "mdbuddy.lock.json"
+    if lock.is_file() and json.loads(lock.read_text()).get("kind") == "atomistic":
+        return measure_atomistic(build, discard)
     traj = build / "gromacs" / "step7_production.xtc"
     if not traj.exists() or not traj.stat().st_size:
         raise CompareError("no production trajectory yet")
@@ -185,6 +222,10 @@ def measure(build: Path, discard: float = DISCARD) -> dict:
 def _label(key: str) -> tuple[str, str, int]:
     if key.startswith("enrichment_"):
         return f"Enrichment of {key[len('enrichment_'):]} at the protein (1 = as in the whole membrane)", "", 2
+    if key.startswith("ligand_moved_"):
+        return f"{key[len('ligand_moved_'):]}: how far it moved from its starting place", "nm", 2
+    if key.startswith("ligand_contact_"):
+        return f"{key[len('ligand_contact_'):]}: closest distance to the solute", "nm", 2
     return METRICS[key]
 
 
@@ -219,7 +260,8 @@ def report(study, discard: float = DISCARD) -> dict:
                         if any(len(by_variant[v]) < 2 for v in few) else "the confidence intervals are very wide"))
 
     keys = [k for k in METRICS if any(k in r["metrics"] for r in runs)]
-    keys += sorted({k for r in runs for k in r["metrics"] if k.startswith("enrichment_")})
+    for prefix in ("enrichment_", "ligand_moved_", "ligand_contact_"):
+        keys += sorted({k for r in runs for k in r["metrics"] if k.startswith(prefix)})
     metrics, compared = [], 0
     for key in keys:
         label, unit, digits = _label(key)
@@ -231,6 +273,9 @@ def report(study, discard: float = DISCARD) -> dict:
                 m["differences"][v] = difference(values[study.reference], x)
                 compared += m["differences"][v]["resolved"] is not None
         metrics.append(m)
+    if study.kind == "atomistic" and study.replicas > 1:
+        notes.append("all-atom replicas differ in the positions of the ions and in the starting velocities; the structure, "
+                     "the parameters and the placement of water and lipids are the same in each")
     if compared >= 5:
         notes.append(f"{compared} differences were tested at the 95 % level, so about {max(1, round(compared * 0.05))} "
                      "can look resolved by chance alone")

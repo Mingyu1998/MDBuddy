@@ -14,6 +14,7 @@ from pathlib import Path
 
 from ..provenance import CommandError, sha256
 from . import tools
+from . import covalent
 from .amber import run_script, script
 from .prepare import Complex
 
@@ -45,7 +46,8 @@ def _take(spec, given, folder: Path, name: str, lock):
 
 def parameters(spec, cx: Complex, work: Path, lock, entry) -> list[dict]:
     """Parametrise every ligand in its own folder under ``work``; returns what the report says about each."""
-    jobs = []
+    jobs, ready = [], []
+    links = {l.resname: l for l in covalent.links(spec, cx.ligands, cx.polymer)}
     for lig in spec.ligands:
         name, qm = lig["resname"], lig.get("qm") or {}
         folder = work / name
@@ -55,25 +57,67 @@ def parameters(spec, cx: Complex, work: Path, lock, entry) -> list[dict]:
             copies.append(f"{name}_{i}.pdb")
             lines = [replace(a, record="HETATM").to_pdb_line(n) for n, a in enumerate(atoms, 1)]
             (folder / copies[-1]).write_text("\n".join(lines + ["END"]) + "\n")
+        if name in links:
+            _covalent_job(spec, links[name], cx, folder, lock, entry)
+            continue
+        if _already_there(folder, name, lig, len(copies)):
+            ready.append(name)
+            continue
         script("ligand_common.py", folder)
         jobs.append((folder, {"resname": name, "smiles": lig["smiles"], "charge": lig["charge"], "copies": copies,
                               "qm_charges": _take(spec, qm.get("charges"), folder, f"{name}_qm_charges", lock),
-                              "qm_parameters": _take(spec, qm.get("parameters"), folder, f"{name}_qm_parameters", lock)}))
+                              "qm_parameters": _take(spec, qm.get("parameters"), folder, f"{name}_qm_parameters", lock)},
+                     lig))
     if spec.family == "charmm":
         _cgenff(spec, jobs, lock, entry)
     else:
-        for folder, config in jobs:
+        for folder, config, _lig in jobs:
             run_script("ligand.py", {**config, "forcefield": spec.ff["ligand"]}, folder, ("rdkit",), lock, entry)
-    out = [json.loads((folder / f"{config['resname']}_result.json").read_text()) for folder, config in jobs]
+    out = [json.loads((work / name / f"{name}_result.json").read_text()) for name in
+           [l["resname"] for l in spec.ligands]]
+    for row in out:
+        if row["resname"] in ready:
+            row["notes"] = [*row["notes"], "the parameters of the first replica were used again"]
     _shared_types(out)
     return out
+
+
+def _covalent_job(spec, link, cx: Complex, folder: Path, lock, entry) -> None:
+    """Build the modified residue of one covalent ligand: its capped model, parameters and charges."""
+    ligand = next(l for l in cx.ligands if l[0].resname.upper() == link.resname)
+    library = tools.amber_file("dat/leap/lib/amino12.lib")
+    atoms, config = covalent.job(spec, link, cx.polymer, ligand, library)
+    lines = [replace(a, record="ATOM", chain=" ", resid=1).to_pdb_line(i) for i, a in enumerate(atoms, 1)]
+    (folder / config["model"]).write_text("\n".join(lines + ["END"]) + "\n")
+    lig = next(l for l in spec.ligands if l["resname"].upper() == link.resname)
+    qm = lig.get("qm") or {}
+    script("ligand_common.py", folder)
+    run_script("covalent.py", {**config, "forcefield": spec.ff["ligand"],
+                               "qm_charges": _take(spec, qm.get("charges"), folder, f"{link.resname}_qm_charges", lock),
+                               "qm_parameters": _take(spec, qm.get("parameters"), folder,
+                                                      f"{link.resname}_qm_parameters", lock)},
+               folder, ("rdkit",), lock, entry)
+
+
+def _already_there(folder: Path, name: str, lig: dict, copies: int) -> bool:
+    """Are finished parameters for exactly this ligand in the folder already? (a replica of an earlier build)"""
+    result = folder / f"{name}_result.json"
+    if not result.is_file():
+        return False
+    try:
+        old = json.loads(result.read_text())
+    except (OSError, ValueError):
+        return False
+    files = [folder / f"{name}.itp"] if "CGenFF" in str(old.get("forcefield")) else \
+        [folder / f"{name}_{i}.mol2" for i in range(1, copies + 1)] + [folder / f"{name}.frcmod"]
+    return old.get("charge") == lig["charge"] and old.get("copies") == copies and all(f.is_file() for f in files)
 
 
 def _cgenff(spec, jobs: list, lock, entry) -> None:
     from .charmm import find_forcefield
     port = find_forcefield(spec)
     streams, waiting = [], []
-    for (folder, config), lig in zip(jobs, spec.ligands):
+    for folder, config, lig in jobs:
         name = config["resname"]
         run_script("ligand_mol2.py", config, folder, ("rdkit",), lock, entry)
         stream = _take(spec, lig.get("cgenff"), folder, name, lock)
@@ -95,7 +139,7 @@ def _cgenff(spec, jobs: list, lock, entry) -> None:
               "2. Save the stream file (.str) next to the spec, not in the build folder, and name it in the spec:\n"
               f"     ligands: [{{resname: {waiting[0][0]}, ..., cgenff: {waiting[0][0]}.str}}]\n"
               "3. Build again with --force")
-    for (folder, config), stream in zip(jobs, streams):
+    for (folder, config, _lig), stream in zip(jobs, streams):
         run_script("cgenff.py", {"resname": config["resname"], "charge": config["charge"], "stream": stream, "port": str(port),
                                  "port_name": port.name, "engines": spec.engines, "qm_charges": config["qm_charges"],
                                  "qm_parameters": config["qm_parameters"]}, folder, ("rdkit",), lock, entry)

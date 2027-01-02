@@ -1,5 +1,8 @@
 # Comparison studies (`mdbuddy compare`)
 
+The same command works for a Martini base spec and for an all-atom one (`mdbuddy_atomistic: 1`); what differs
+is listed under "All-atom studies" at the end.
+
 One protein in several conditions, with replicas: nanodisc or bilayer, different lipids, temperatures, force
 fields or protein models. A study file holds one base spec and says for every variant only what differs.
 
@@ -63,3 +66,20 @@ averaging over them would make chance look significant.
   so a small RMSD or RMSF difference says little; use `model: go` for questions about conformation.
 - Notes under the table list runs that are missing, shorter than others, or failed the checks of
   `mdbuddy analyse`. Deal with those first.
+
+## All-atom studies
+
+The study file is the same. The variants change keys of the all-atom spec (`forcefield.water: tip3p`,
+`solvent.salt: KCl`, `system: membrane`, a mutation, a pH), and the runs are ordinary all-atom builds.
+
+- **What replicas share.** In an all-atom build the structure, the parameters and the placement of water and
+  lipids are deterministic, so replicas differ only in the positions of the ions and in the starting velocities.
+  The report says so. For a membrane that means the lipids start from the same arrangement in every replica:
+  they diverge during the run, but more slowly than in Martini, so give them time before comparing.
+- **The ligand parameters of the first replica are used again** (assigning them costs minutes and cannot differ).
+- The run scripts call the first engine the build has: `gromacs/run.sh`, `amber/run.sh`, or
+  `python openmm/run_openmm.py`. Running other engines by hand is fine; the report reads the engine that wrote
+  a production trajectory.
+- Quantities: density, backbone RMSD and fluctuation, how far each ligand moved and its closest contact with the
+  solute, and for a membrane the area per lipid, the thickness and the order of the chains. There is no
+  per-residue table yet.

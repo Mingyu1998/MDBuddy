@@ -222,7 +222,7 @@ def build(spec, cx: Complex, bonds: list, table: list[dict], work: Path, ligands
     pname, nname = (_ion_molecule(source, SALT[s]) for s in SALTS[spec.solvent["salt"]])
     if cations + anions:
         _gmx(["genion", "-s", "ions.tpr", "-o", "system.gro", "-p", "topol.top", "-pname", pname, "-nname", nname, "-np", cations,
-              "-nn", anions, "-seed", spec.seed, "-rmin", 0.5], work, "genion", lock, entry, stdin="SOL\n")
+              "-nn", anions, "-seed", spec.run_seed, "-rmin", 0.5], work, "genion", lock, entry, stdin="SOL\n")
     elif not membrane:
         shutil.copyfile(work / "solvated.gro", work / "system.gro")
     # Every water gets the exact geometry of its model. GROMACS keeps water rigid with SETTLE and counts no
