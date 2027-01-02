@@ -20,6 +20,9 @@ from .charmm import CharmmError
 from .references import for_spec
 
 STAGES = ("fetch", "structure", "orient", "protonation", "ligands", "topology", "engines", "check")
+# A replica is built again from the structure; only the ligand parameters are copied, because assigning them
+# costs minutes and cannot differ between replicas.
+SHARED_WITH_REPLICAS = ("04_ligands",)
 # engines agree if they differ by less than this: an absolute part (kJ/mol) and a part of the energy
 TOLERANCE = {"bonds and angles": (3.0, 3e-4), "dihedrals": (3.0, 3e-4), "correction maps": (1.0, 3e-4),
              "nonbonded": (20.0, 6e-4)}
@@ -43,7 +46,7 @@ def build(spec, force: bool = False, check: bool = True, log: Callable[[str], No
         clear_previous_build(out)
     out.mkdir(parents=True, exist_ok=True)
     if reuse and Path(reuse).resolve() != out:
-        for name in ("04_ligands",):
+        for name in SHARED_WITH_REPLICAS:
             source = Path(reuse) / name
             if source.is_dir() and not (out / name).exists():
                 shutil.copytree(source, out / name)

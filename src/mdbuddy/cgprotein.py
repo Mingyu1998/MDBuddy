@@ -13,7 +13,6 @@ checks that the bead count and bead names match the topology, and hands the stru
 
 from __future__ import annotations
 
-import math
 import shutil
 from pathlib import Path
 from typing import Optional

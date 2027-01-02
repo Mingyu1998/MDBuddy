@@ -22,7 +22,6 @@ import math
 import re
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from typing import Optional
 
 from .structure import Atom
 

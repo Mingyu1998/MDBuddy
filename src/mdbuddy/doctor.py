@@ -7,7 +7,6 @@ how to install it so the user can decide.
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 import sys
 import tempfile

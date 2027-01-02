@@ -13,7 +13,6 @@ import math
 import re
 from typing import Any
 
-INF = float("inf")
 # key: (lowest, highest, hint). None is accepted where the default is None.
 NUMBERS: dict[str, tuple[float, float, str]] = {
     "seed": (0, 2**31 - 100001, ""),
