@@ -5,7 +5,7 @@ import json
 import pytest
 from conftest import make_atom
 
-from mdbuddy import ions, martinize, mdp, pipeline, prepare, spec, topology
+from mdbuddy import ions, mdp, pipeline, prepare, spec, topology
 from mdbuddy.structure import read_pdb, write_pdb
 
 

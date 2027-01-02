@@ -5,7 +5,6 @@ table are made by hand, so that the measurements themselves are tested.
 """
 
 import json
-import math
 import os
 import types
 

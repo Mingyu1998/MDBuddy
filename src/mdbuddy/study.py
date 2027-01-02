@@ -38,10 +38,6 @@ MAX_REPLICAS = 50
 # What replicas have in common: everything before COBY
 SHARED = ("00_input", "01_clean", "01_orient", "02_cg", workspace.INPUTS, "gromacs/toppar", workspace.LOCK,
           ".mdbuddy_state.json")
-# An all-atom replica is built again from the structure; only the ligand parameters are copied, because
-# assigning them costs minutes and they cannot differ between replicas.
-AA_SHARED = ("04_ligands",)
-
 
 class StudyError(RuntimeError):
     pass

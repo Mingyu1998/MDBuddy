@@ -82,7 +82,7 @@ def amber():
 
 def openmm():
     import openmm as mm
-    from openmm import app, unit
+    from openmm import unit
     sys.path.insert(0, cfg["openmm_dir"])
     from openmm_system import make_system
     system, positions, _ = make_system(cfg["openmm_dir"], constraints=False, ewald_tolerance=1e-6, dispersion=False,

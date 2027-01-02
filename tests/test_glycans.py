@@ -4,8 +4,6 @@ The coordinates here are built from the table's own anomeric signs, so that a te
 no structure file and no AmberTools are needed.
 """
 
-import math
-
 import pytest
 
 from mdbuddy.atomistic import glycans
